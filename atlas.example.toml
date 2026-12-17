@@ -1,0 +1,6 @@
+data_dir = "data"
+model = "qwen2.5:1.5b"
+ollama_port = 11434
+context_tokens = 2048
+output_tokens = 256
+timeout_seconds = 180

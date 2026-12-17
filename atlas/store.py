@@ -1,0 +1,177 @@
+"""SQLite state for a single-owner ATLAS installation."""
+
+from contextlib import closing, contextmanager
+import json
+import os
+from pathlib import Path
+import sqlite3
+from uuid import uuid4
+
+SCHEMA = (
+    """CREATE TABLE jobs (
+        id TEXT PRIMARY KEY, project TEXT NOT NULL, kind TEXT NOT NULL, version INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('queued','running','done','failed')),
+        request_key TEXT NOT NULL, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        result TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(project, request_key)
+    )""",
+    """CREATE TABLE audit (
+        id INTEGER PRIMARY KEY, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        actor TEXT NOT NULL, event TEXT NOT NULL, target TEXT NOT NULL
+    )""",
+    """CREATE TABLE memory (
+        id TEXT PRIMARY KEY, project TEXT NOT NULL, text TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    "INSERT INTO settings VALUES ('gaming', 'off')",
+)
+
+
+def encode(value: dict) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+class Store:
+    def __init__(self, data_dir: Path):
+        data_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        self.path = data_dir / "atlas.sqlite3"
+        with closing(self.connect()) as db:
+            if db.execute("PRAGMA journal_mode = DELETE").fetchone()[0] != "delete":
+                raise RuntimeError("SQLite no pudo activar el diario transaccional DELETE.")
+        with self.transaction() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                for statement in SCHEMA:
+                    db.execute(statement)
+                db.execute("PRAGMA user_version = 1")
+            elif version != 1:
+                raise RuntimeError(f"Versión de esquema no compatible: {version}.")
+
+    def connect(self) -> sqlite3.Connection:
+        if sqlite3.sqlite_version_info < (3, 37):
+            raise RuntimeError("ATLAS requiere SQLite 3.37 o superior.")
+        db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @contextmanager
+    def transaction(self):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+
+    @staticmethod
+    def event(db, actor, event, target):
+        db.execute(
+            "INSERT INTO audit (actor,event,target) VALUES (?,?,?)", (actor, event, target)
+        )
+
+    def enqueue(self, project: str, kind: str, version: int, key: str, payload: dict) -> str:
+        encoded = encode(payload)
+        with self.transaction() as db:
+            prior = db.execute(
+                "SELECT id,kind,version,payload FROM jobs WHERE project=? AND request_key=?",
+                (project, key),
+            ).fetchone()
+            if prior:
+                if (prior["kind"], prior["version"], prior["payload"]) != (kind, version, encoded):
+                    raise ValueError("La clave ya identifica una tarea con otros datos.")
+                return prior["id"]
+            job_id = uuid4().hex
+            db.execute(
+                """INSERT INTO jobs (id,project,kind,version,state,request_key,payload)
+                   VALUES (?,?,?,?,'queued',?,?)""",
+                (job_id, project, kind, version, key, encoded),
+            )
+            self.event(db, "owner", "job.queued", job_id)
+            return job_id
+
+    def claim(self, replayable: tuple[str, int]) -> dict | None:
+        # The runtime's exclusive lock proves no previous worker is still running.
+        with self.transaction() as db:
+            if db.execute("SELECT value FROM settings WHERE key='gaming'").fetchone()[0] == "on":
+                return None
+            for row in db.execute("SELECT id,kind,version,attempts FROM jobs WHERE state='running'").fetchall():
+                retry = (row["kind"], row["version"]) == replayable and row["attempts"] < 2
+                state = "queued" if retry else "failed"
+                db.execute(
+                    "UPDATE jobs SET state=?, error=? WHERE id=?",
+                    (state, "Trabajo interrumpido." if not retry else None, row["id"]),
+                )
+                self.event(db, "worker", "job.requeued" if retry else "job.failed", row["id"])
+            row = db.execute(
+                "SELECT * FROM jobs WHERE state='queued' ORDER BY rowid LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return None
+            db.execute("UPDATE jobs SET state='running', attempts=attempts+1 WHERE id=?", (row["id"],))
+            self.event(db, "worker", "job.running", row["id"])
+            return dict(row)
+
+    def finish(self, job_id: str, *, result: dict | None = None, error: str | None = None) -> None:
+        if (result is None) == (error is None):
+            raise ValueError("El cierre requiere un resultado o un error.")
+        state = "done" if error is None else "failed"
+        with self.transaction() as db:
+            updated = db.execute(
+                "UPDATE jobs SET state=?,result=?,error=? WHERE id=? AND state='running'",
+                (state, encode(result) if result is not None else None, error, job_id),
+            ).rowcount
+            if updated != 1:
+                raise RuntimeError("La tarea no está en ejecución.")
+            self.event(db, "worker", f"job.{state}", job_id)
+
+    def queries(self, sql: str, args=()) -> list[dict]:
+        with closing(self.connect()) as db:
+            return [dict(row) for row in db.execute(sql, args)]
+
+    def jobs(self, project: str) -> list[dict]:
+        rows = self.queries(
+            "SELECT * FROM jobs WHERE project=? ORDER BY rowid DESC LIMIT 100", (project,)
+        )
+        for row in rows:
+            row["payload"] = json.loads(row["payload"])
+            if row["result"] is not None:
+                row["result"] = json.loads(row["result"])
+        return rows
+
+    def remember(self, project: str, text: str) -> str:
+        key = uuid4().hex
+        with self.transaction() as db:
+            db.execute("INSERT INTO memory (id,project,text) VALUES (?,?,?)", (key, project, text))
+            self.event(db, "owner", "memory.saved", key)
+        return key
+
+    def memories(self, project: str) -> list[dict]:
+        return self.queries(
+            "SELECT * FROM memory WHERE project=? ORDER BY rowid DESC LIMIT 100", (project,)
+        )
+
+    def gaming(self, enabled: bool | None = None) -> bool:
+        with self.transaction() as db:
+            value = db.execute("SELECT value FROM settings WHERE key='gaming'").fetchone()[0]
+            if enabled is None:
+                return value == "on"
+            requested = "on" if enabled else "off"
+            if requested != value:
+                db.execute("UPDATE settings SET value=? WHERE key='gaming'", (requested,))
+                self.event(db, "owner", f"gaming.{requested}", "local")
+            return enabled
+
+    def used_models(self) -> set[str]:
+        rows = self.queries("SELECT DISTINCT payload FROM jobs WHERE kind='generate' AND attempts>0")
+        return {json.loads(row["payload"])["model"] for row in rows}
+
+    def backup(self, target: Path) -> None:
+        # Reserve the destination atomically. Never overwrite another database.
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        try:
+            with closing(self.connect()) as source, closing(sqlite3.connect(target)) as destination:
+                source.backup(destination)
+                if destination.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise RuntimeError("La copia SQLite no superó la comprobación de integridad.")
+        except BaseException:
+            target.unlink()
+            raise
