@@ -7,14 +7,17 @@ from pathlib import Path
 import sqlite3
 import sys
 import time
+import tomllib
 from uuid import uuid4
 
 from .benchmark import benchmark
 from .config import Settings, validate_model
+from .discovery import options as discovery_options, spanish
+from .discovery_store import DiscoveryStore, PORTFOLIO
 from .hardware import detect
 from .model import Ollama
 from .research import profile
-from .research_store import RESEARCH, ResearchStore
+from .research_store import DISCOVERY, RESEARCH, ResearchStore
 from .runtime import (
     GENERATE, WorkerBusy, execute, gaming_flag, inference_slot,
     validate_identifier, validate_text, worker_slot,
@@ -72,6 +75,32 @@ def parser() -> argparse.ArgumentParser:
     approve.add_argument("request", type=validate_identifier)
     approve.add_argument("--digest", required=True)
     actions.add_parser("projects")
+    discovery = commands.add_parser("discovery", help="Descubrimiento autónomo de negocios digitales.")
+    portfolio = discovery.add_subparsers(dest="action", required=True)
+    for action in ("run", "schedule"):
+        setup = portfolio.add_parser(action)
+        setup.add_argument("--model", type=validate_model)
+        setup.add_argument("--without-model", action="store_true", help="Usa solo evidencias y reglas de análisis.")
+        if action == "schedule":
+            setup.add_argument("--every-hours", type=int, default=24)
+    for action in ("inbox", "archive", "pause", "status"):
+        portfolio.add_parser(action)
+    portfolio.add_parser("report").add_argument("--limit", type=int, default=5)
+    show = portfolio.add_parser("show")
+    show.add_argument("key", type=validate_identifier)
+    show.add_argument("--json", action="store_true")
+    request = portfolio.add_parser("request")
+    request.add_argument("key", type=validate_identifier)
+    request.add_argument("target", type=validate_identifier)
+    confirm = portfolio.add_parser("approve")
+    confirm.add_argument("request", type=validate_identifier)
+    confirm.add_argument("--digest", required=True)
+    reject = portfolio.add_parser("reject")
+    reject.add_argument("key", type=validate_identifier)
+    reject.add_argument("--reason", type=validate_text, required=True)
+    economic = portfolio.add_parser("economics")
+    economic.add_argument("key", type=validate_identifier)
+    economic.add_argument("inputs", type=Path)
     return root
 
 
@@ -92,7 +121,7 @@ def run_research(args: argparse.Namespace, store: Store) -> None:
             research.pause(args.project)
             report({"project": args.project, "schedule_paused": True})
         case "schedules":
-            report(research.schedules())
+            report([row for row in research.schedules() if row["kind"] == RESEARCH[0]])
         case "show":
             snapshot = research.run(args.job)
             if snapshot is None:
@@ -107,6 +136,49 @@ def run_research(args: argparse.Namespace, store: Store) -> None:
             report(research.approve_project(args.request, args.digest))
         case "projects":
             report(store.queries("SELECT * FROM business_projects ORDER BY opened DESC"))
+
+
+def run_portfolio(args: argparse.Namespace, store: Store) -> None:
+    discovery = DiscoveryStore(store)
+    match args.action:
+        case "run" | "schedule":
+            payload = discovery_options(args.model, not args.without_model)
+            if args.action == "run":
+                report({"id": store.enqueue(PORTFOLIO, *DISCOVERY, uuid4().hex, payload)})
+            else:
+                report(discovery.research.schedule(PORTFOLIO, payload, args.every_hours, DISCOVERY))
+        case "status":
+            report({"schedule": [row for row in discovery.research.schedules() if row["kind"] == DISCOVERY[0]],
+                    "jobs": store.jobs(PORTFOLIO), "pending": len(discovery.pending())})
+        case "pause":
+            discovery.research.pause(PORTFOLIO, DISCOVERY)
+            report({"schedule_paused": True})
+        case "inbox":
+            report([asdict(card) for card in discovery.pending()])
+        case "report":
+            if not 1 <= args.limit <= 20:
+                raise ValueError("El informe admite entre una y veinte propuestas.")
+            cards = discovery.pending()[:args.limit]
+            print("\n\n".join(spanish(discovery.get(card.key)) for card in cards)
+                  if cards else "Todavía no hay propuestas pendientes.")
+        case "archive":
+            report([row for row in discovery.cases() if row["state"] in {"discarded", "unavailable", "rejected"}])
+        case "show":
+            card = discovery.get(args.key)
+            if args.json:
+                report(card)
+            else:
+                print(spanish(card))
+        case "request":
+            report(discovery.prepare(args.key, args.target))
+        case "approve":
+            report(discovery.confirm(args.request, args.digest))
+        case "reject":
+            discovery.reject(args.key, args.reason)
+            report({"key": args.key, "state": "rejected"})
+        case "economics":
+            with args.inputs.open("rb") as source:
+                report(discovery.set_economics(args.key, tomllib.load(source)))
 
 
 def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
@@ -187,6 +259,8 @@ def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
             ))
         case "research":
             run_research(args, store)
+        case "discovery":
+            run_portfolio(args, store)
     return 0
 
 

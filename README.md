@@ -100,6 +100,46 @@ python -m atlas research projects
 
 Se requiere acceso a la CLI del propietario. La aprobación caduca en 15 minutos, vincula el hash de la ficha y el proyecto exactos y se consume una vez. Crea un registro de proyecto privado en estado de validación, con coste externo cero. Crear un prototipo, contactar a terceros y publicar serán operaciones separadas.
 
+## Business Discovery sin elegir un nicho
+
+Desde PowerShell, en la raíz del repositorio:
+
+```powershell
+python -m atlas discovery run
+python -m atlas work
+python -m atlas discovery inbox
+python -m atlas discovery report --limit 5
+```
+
+El primer ciclo contrasta hipótesis de afiliación, micro-SaaS, productos digitales, herramientas web, aplicaciones móviles, automatización empresarial, contenido monetizable y videojuegos independientes. Además rota consultas abiertas para extraer nuevas tareas de preguntas públicas y contrastarlas por separado. Un tema del catálogo sirve para construir búsquedas. Solo se convierte en propuesta cuando se documentan problemas y alternativas directamente relacionados.
+
+ATLAS usa los endpoints públicos y gratuitos de cinco proveedores. Stack Exchange aporta preguntas sobre un problema. GitHub y WordPress.org aportan herramientas o sustitutos, y App Store e itch.io permiten comprobar que existen aplicaciones o juegos comparables. Los catálogos se usan como señal de oferta, y las publicaciones de un foro solo como problemas reportados. ATLAS guarda la consulta, la URL, el editor, la fecha disponible, un extracto mínimo y el hash de la respuesta. Busca conceptos concretos en cada evidencia, rechaza coincidencias indirectas y duplicadas, y distingue antigüedad y tipo de fuente. [Stack Exchange](https://api.stackexchange.com/docs/advanced-search) · [GitHub](https://docs.github.com/en/rest/search/search?apiVersion=2022-11-28) · [WordPress.org](https://developer.wordpress.org/reference/functions/plugins_api/) · [App Store](https://performance-partners.apple.com/search-api) · [itch.io](https://itch.io/updates/rss-feeds-for-browsing-games)
+
+La prioridad ordena revisiones. Combina hasta 40 puntos por señales de problema, 15 por señales recientes, 30 por catálogos con alternativas directas y 15 por alternativas pertinentes. Cada ficha distingue hipótesis de hechos, cubre demanda, competencia, público, monetización, inversión, costes, riesgos, escala y automatización, y propone una prueba privada con una métrica y señal comercial. Al enriquecer con Ollama, el modelo comenta como máximo una ficha nueva por ciclo. Si no alcanza la memoria, la investigación y la bandeja siguen funcionando con las fichas apoyadas en fuentes y el motivo queda registrado. `--without-model` omite ese complemento.
+
+```powershell
+python -m atlas discovery show csv-merge
+python -m atlas discovery show csv-merge --json
+python -m atlas discovery archive
+python -m atlas discovery schedule --every-hours 24
+python -m atlas work --watch
+```
+
+La base persiste los descartes automáticos durante 14 días. Cuando falla un proveedor se registra una búsqueda incompleta y se espera antes de reintentar. Las propuestas pendientes, autorizadas o rechazadas por el propietario conservan su historial y se saltan en los siguientes ciclos. El planificador guarda su frecuencia en UTC y sigue funcionando después de reiniciar el worker. `discovery pause` pausa el programa y gaming detiene nuevas tareas y espera a un punto seguro entre búsquedas.
+
+Los escenarios «sin ventas», «validación» y «escala» son condicionales. En una ficha nueva quedan desconocidos la inversión inicial, el coste fijo, el coste variable y los ingresos unitarios hasta que existan supuestos explícitos. El presupuesto propuesto para probar en privado es cero gasto externo, con un tope de trabajo de dos horas, por comprobar. Para calcular escenarios, crea un TOML local con `basis` para el origen de los datos. Añade solo los valores que puedas respaldar, entre `unit_revenue`, `unit_cost`, `monthly_fixed`, `upfront`, `validation_units` y `scale_units`. Ejecuta `python -m atlas discovery economics csv-merge datos.toml`. Cambiar los supuestos invalida los permisos pendientes que se basaban en la ficha previa.
+
+Para registrar una decisión del propietario:
+
+```powershell
+python -m atlas discovery request csv-merge nombre-del-piloto
+python -m atlas discovery approve ID_DEVUELTO --digest HASH_DEVUELTO
+# Alternativamente, desde la bandeja de pendientes:
+python -m atlas discovery reject csv-merge --reason "La alternativa existente resuelve el problema"
+```
+
+La aprobación actual abre una validación privada. La bandeja persistente `ProposalInbox` expone identificador, versión de la ficha, puntuación, solicitud y confirmación. La futura aplicación de voz o móvil podrá transportar ese contrato una vez autenticado el propietario. La ejecución de construcción y de publicación requerirá acciones separadas.
+
 ## Gaming y recuperación
 
 ```sh

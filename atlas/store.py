@@ -54,6 +54,23 @@ RESEARCH_SCHEMA = (
     )""",
 )
 
+DISCOVERY_SCHEMA = (
+    "ALTER TABLE research_schedules ADD COLUMN kind TEXT NOT NULL DEFAULT 'research'",
+    """CREATE TABLE discovery_candidates (
+        key TEXT PRIMARY KEY, family TEXT NOT NULL, state TEXT NOT NULL
+            CHECK (state IN ('pending','discarded','unavailable','rejected')),
+        next_review INTEGER, record TEXT NOT NULL, opportunity TEXT UNIQUE REFERENCES research_opportunities(id),
+        job_id TEXT NOT NULL REFERENCES research_runs(job_id)
+    )""",
+    """CREATE TABLE discovery_checks (
+        job_id TEXT NOT NULL REFERENCES research_runs(job_id), key TEXT NOT NULL,
+        record TEXT NOT NULL, PRIMARY KEY (job_id,key)
+    )""",
+    """CREATE TABLE discovery_fetches (
+        url TEXT PRIMARY KEY, valid_until INTEGER NOT NULL, evidence TEXT NOT NULL, receipt TEXT NOT NULL
+    )""",
+)
+
 
 def encode(value: dict) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
@@ -78,8 +95,12 @@ class Store:
                 version = 2
             if version == 2:
                 db.execute("ALTER TABLE jobs ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0")
-                db.execute("PRAGMA user_version = 3")
-            elif version != 3:
+                version = 3
+            if version == 3:
+                for statement in DISCOVERY_SCHEMA:
+                    db.execute(statement)
+                db.execute("PRAGMA user_version = 4")
+            elif version != 4:
                 raise RuntimeError(f"Versión de esquema no compatible: {version}.")
 
     def connect(self) -> sqlite3.Connection:
@@ -162,7 +183,7 @@ class Store:
     def follow_profile(self, project: str) -> dict:
         with self.transaction() as db:
             jobs = db.execute(
-                """SELECT id,payload FROM jobs WHERE project=? AND kind IN ('generate','research')
+                """SELECT id,payload FROM jobs WHERE project=? AND kind IN ('generate','research','discovery')
                    AND version=1 AND state IN ('queued','running')""", (project,),
             ).fetchall()
             schedules = db.execute(

@@ -9,6 +9,7 @@ from uuid import uuid4
 from .store import Store, encode
 
 RESEARCH = ("research", 1)
+DISCOVERY = ("discovery", 1)
 
 
 def fingerprint(value: dict) -> str:
@@ -19,23 +20,30 @@ class ResearchStore:
     def __init__(self, store: Store):
         self.store = store
 
-    def schedule(self, project: str, payload: dict, hours: int) -> dict:
+    def schedule(self, project: str, payload: dict, hours: int, workflow=RESEARCH) -> dict:
         if not 1 <= hours <= 168:
             raise ValueError("El intervalo debe estar entre una hora y una semana.")
         now = int(time())
         with self.store.transaction() as db:
+            current = db.execute("SELECT kind FROM research_schedules WHERE project=?", (project,)).fetchone()
+            if current is not None and current["kind"] != workflow[0]:
+                raise ValueError("Ya existe un programa de otro flujo para ese proyecto.")
             db.execute(
-                """INSERT INTO research_schedules VALUES (?,?,?,?,1)
+                """INSERT INTO research_schedules (project,payload,interval_seconds,next_due,enabled,kind)
+                   VALUES (?,?,?,?,1,?)
                    ON CONFLICT(project) DO UPDATE SET payload=excluded.payload,
-                   interval_seconds=excluded.interval_seconds, next_due=excluded.next_due, enabled=1""",
-                (project, encode(payload), hours * 3600, now),
+                   interval_seconds=excluded.interval_seconds, next_due=excluded.next_due,
+                   enabled=1, kind=excluded.kind""",
+                (project, encode(payload), hours * 3600, now, workflow[0]),
             )
             self.store.event(db, "owner", "research.scheduled", project)
         return {"project": project, "interval_hours": hours, "next_due_utc_epoch": now}
 
-    def pause(self, project: str) -> None:
+    def pause(self, project: str, workflow=RESEARCH) -> None:
         with self.store.transaction() as db:
-            if not db.execute("UPDATE research_schedules SET enabled=0 WHERE project=?", (project,)).rowcount:
+            if not db.execute(
+                "UPDATE research_schedules SET enabled=0 WHERE project=? AND kind=?", (project, workflow[0]),
+            ).rowcount:
                 raise ValueError("No existe un programa para ese proyecto.")
             self.store.event(db, "owner", "research.schedule_paused", project)
 
@@ -55,11 +63,11 @@ class ResearchStore:
             for row in due_rows:
                 project, due, interval = row["project"], row["next_due"], row["interval_seconds"]
                 outstanding = db.execute(
-                    """SELECT 1 FROM jobs WHERE project=? AND kind='research'
-                       AND state IN ('queued','running') LIMIT 1""", (project,),
+                    """SELECT 1 FROM jobs WHERE project=? AND kind=?
+                       AND state IN ('queued','running') LIMIT 1""", (project, row["kind"]),
                 ).fetchone()
                 if not outstanding:
-                    self.store.enqueue_in(db, project, *RESEARCH, f"schedule:{due}",
+                    self.store.enqueue_in(db, project, row["kind"], 1, f"schedule:{row['kind']}:{due}",
                                           json.loads(row["payload"]), actor="scheduler")
                 next_due = due + ((now - due) // interval + 1) * interval
                 db.execute("UPDATE research_schedules SET next_due=? WHERE project=?", (next_due, project))
@@ -123,6 +131,8 @@ class ResearchStore:
             row = db.execute("SELECT report FROM research_opportunities WHERE id=?", (opportunity,)).fetchone()
             if row is None:
                 raise ValueError("Oportunidad inexistente.")
+            if self._rejected(db, opportunity):
+                raise ValueError("La oportunidad fue descartada por el propietario.")
             action = {
                 "operation": "project.start_private_validation", "opportunity": opportunity,
                 "report_sha256": fingerprint(json.loads(row["report"])), "target": target,
@@ -144,6 +154,8 @@ class ResearchStore:
             ).fetchone()
             if not row or row["used"] is not None or row["expires"] <= now:
                 raise ValueError("Autorización inexistente, caducada o ya consumida.")
+            if self._rejected(db, row["opportunity"]):
+                raise ValueError("La oportunidad fue descartada por el propietario.")
             action = json.loads(row["action"])
             if (
                 not digest.isascii() or not compare_digest(row["digest"], digest)
@@ -160,3 +172,9 @@ class ResearchStore:
             db.execute("UPDATE research_approvals SET used=? WHERE id=?", (now, request))
             self.store.event(db, "owner", "project.private_validation_started", action["target"])
         return {"project": action["target"], "opportunity": row["opportunity"], "state": "validation"}
+
+    @staticmethod
+    def _rejected(db, opportunity: str) -> bool:
+        return db.execute(
+            "SELECT 1 FROM discovery_candidates WHERE opportunity=? AND state='rejected'", (opportunity,),
+        ).fetchone() is not None

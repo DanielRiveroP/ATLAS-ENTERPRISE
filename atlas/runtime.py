@@ -3,17 +3,21 @@
 from contextlib import contextmanager
 from dataclasses import asdict
 import errno
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 
 from .config import validate_model
+from .discovery import run_discovery
+from .discovery_store import DiscoveryStore
 from .hardware import ResourcesBusy
 from .model import ModelError, ModelGateway
 from .research import investigate
-from .research_store import RESEARCH, ResearchStore
+from .research_store import DISCOVERY, RESEARCH, ResearchStore
 from .store import Store
 
 GENERATE = ("generate", 1)
@@ -48,9 +52,23 @@ def worker_slot(data_dir: Path):
             yield
 
 
+@lru_cache(maxsize=1)
+def runtime_account() -> str:
+    if hasattr(os, "getuid"):
+        return str(os.getuid())
+    # A launcher may inherit another account's USERPROFILE. Use the actual token on Windows.
+    output = subprocess.run(
+        ["whoami.exe", "/user", "/fo", "csv", "/nh"],
+        capture_output=True, text=True, timeout=4, check=False,
+    )
+    sid = re.search(r"S-\d+(?:-\d+)+", output.stdout)
+    if output.returncode != 0 or sid is None:
+        raise RuntimeError("No se pudo identificar la cuenta de Windows para el bloqueo de inferencia.")
+    return sid[0]
+
+
 def runtime_dir() -> Path:
-    account = str(os.getuid()) if hasattr(os, "getuid") else Path.home().name
-    return Path(tempfile.gettempdir()) / f"atlas-inference-{account}"
+    return Path(tempfile.gettempdir()) / f"atlas-inference-{runtime_account()}"
 
 
 @contextmanager
@@ -90,7 +108,7 @@ def execute(store: Store, gateway: ModelGateway) -> dict:
             return {"state": "paused"}
         research = ResearchStore(store)
         research.dispatch_due()
-        job = store.claim(replayable={GENERATE, RESEARCH})
+        job = store.claim(replayable={GENERATE, RESEARCH, DISCOVERY})
         if job is None:
             return {"state": "paused" if store.gaming() else "idle"}
         job_id = job["id"]
@@ -114,6 +132,9 @@ def execute(store: Store, gateway: ModelGateway) -> dict:
                     result = asdict(generation)
                 case kind if kind == RESEARCH:
                     result = investigate(research, gateway, job, payload)
+                case kind if kind == DISCOVERY:
+                    result = run_discovery(DiscoveryStore(store), gateway, job, payload,
+                                           paused=lambda: gaming_flag() or store.gaming())
                 case _:
                     raise ValueError("El trabajo no tiene una capacidad habilitada.")
         except ResourcesBusy as error:
@@ -122,7 +143,9 @@ def execute(store: Store, gateway: ModelGateway) -> dict:
         except (ValueError, ModelError) as error:
             store.finish(job_id, error=str(error))
             return {"id": job_id, "state": "failed", "error": str(error)}
-        if job["kind"] == RESEARCH[0] and result["state"] in {"analysis_unavailable", "sources_unavailable"}:
+        if job["kind"] in {RESEARCH[0], DISCOVERY[0]} and result["state"] in {
+            "analysis_unavailable", "sources_unavailable",
+        }:
             error = result.get("error", "Ninguna fuente de investigación respondió correctamente.")
             store.finish(job_id, error=error)
             return {"id": job_id, "state": "failed", "result": result}
