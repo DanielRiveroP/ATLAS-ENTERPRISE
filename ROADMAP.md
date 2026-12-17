@@ -2,6 +2,8 @@
 
 La fase 1 es el primer incremento técnico. La primera versión empresarial se acepta al completar las fases 1 a 5 y repetir el ciclo en dos negocios independientes.
 
+La portabilidad es transversal. El portátil, la RTX 4060 Ti de 8 GiB y la RTX 4070 de 12 GiB comparten código y datos mediante perfiles seleccionables. Verifica cada equipo físicamente antes de elegir su modelo definitivo. La comparación inicial de la 4060 Ti incluye Qwen3 8B, Qwen2.5 7B y Qwen2.5 Coder 7B.
+
 | Fase | Entrega | Criterios de aceptación |
 | --- | --- | --- |
 | 1. Núcleo local y durable | CLI del propietario, TOML, SQLite, cola de inferencia, memoria por proyecto, auditoría, adaptador Ollama, copia y modo gaming inicial | Validar límites y permisos, exclusión y recuperación tras caída, reinicios, restauración y bloqueo de red externa. Ejecutar una generación real sin Internet con versión, digest y recursos registrados. Activar gaming durante un trabajo, comprobar la VRAM en el host, reiniciar y procesar el mismo pendiente. Repetir pruebas en WSL2 y Linux nativo. |

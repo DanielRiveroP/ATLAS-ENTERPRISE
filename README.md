@@ -19,6 +19,23 @@ En WSL2, CachyOS y otros Linux usa `python3` si esa es la entrada disponible. En
 
 El archivo opcional `atlas.local.toml` se puede crear a partir de `atlas.example.toml`. Las rutas de datos relativas se resuelven desde el archivo de configuración. También puedes pasar `--config ruta.toml` antes del subcomando.
 
+## Equipos y perfiles
+
+`python -m atlas hardware` detecta el sistema operativo, CPU, RAM total y disponible y las GPU NVIDIA con su VRAM. Windows usa la API de memoria del sistema. Linux y WSL leen la memoria visible del entorno, y ATLAS considera el límite de cgroup v2 cuando está disponible. Ollama y ATLAS deben ejecutarse en el mismo entorno. En WSL2 se usa el controlador NVIDIA del anfitrión Windows. [Guía de CUDA en WSL2](https://docs.nvidia.com/cuda/wsl-user-guide/index.html)
+
+| Perfil en el TOML | Equipo | Investigación y texto | Programación | Contexto inicial |
+|---|---|---|---|---|
+| `laptop` | Portátil, RTX 2050 de 4 GiB | `qwen2.5:1.5b` | `qwen2.5:1.5b` | 3072 |
+| `desktop8` | Core i5-12400F, RTX 4060 Ti de 8 GiB | `qwen2.5:7b` | `qwen2.5-coder:7b` | 4096 |
+| `desktop12` | Ryzen, RTX 4070 de 12 GiB | `qwen2.5:7b` | `qwen2.5-coder:7b` | 8192 |
+| `cpu` | GPU NVIDIA no visible o de menos de 2500 MiB | `qwen2.5:1.5b` | `qwen2.5:1.5b` | 2048 |
+
+`hardware_profile = "auto"` ajusta el perfil según la capacidad detectada al iniciar el proceso. Puedes fijar el perfil y personalizar los modelos de `generate`, `research` y `coding` en la tabla `[models]`. El ajuste legado `model` sigue sirviendo como modelo común. Las tareas nuevas siguen el perfil activo cuando se ejecutan. `--model MODELO` fija una tarea o un programa a un modelo específico. Usa `enqueue --purpose coding` para enrutar una solicitud de texto al modelo de programación. Reinicia el worker al cambiar su configuración.
+
+ATLAS usa un turno de inferencia compartido por los procesos de la misma cuenta y entorno, incluso con distintos directorios de datos. Comprueba el tamaño de los pesos y estima el espacio para contexto, buffers y reservas antes de generar. Cuando falta RAM o VRAM disponible, conserva el trabajo pendiente con 30 segundos de espera y deja que se atiendan otros trabajos elegibles. Un modelo que excede la capacidad estimada del perfil se rechaza con un error. El perfil CPU solicita a Ollama que ejecute sin GPU. Las reservas son estimaciones, y Ollama decide la asignación efectiva. Usa una instancia dedicada con paralelismo uno. En equipos con varias GPU, selecciona el dispositivo de la instancia y comprueba la asignación antes de medir. Evita ejecutar ATLAS a la vez en Windows y en WSL para la misma GPU.
+
+El portátil usa `keep_alive_seconds = 0`. Los sobremesas conservan un modelo durante 60 o 90 segundos respectivamente. Al cambiar de tarea, ATLAS descarga los demás modelos residentes de su instancia dedicada antes de solicitar el nuevo. Consulta [Ollama generate](https://docs.ollama.com/api/generate) y [modelos residentes](https://docs.ollama.com/api/ps).
+
 ## Validación con un modelo local
 
 Esta prueba requiere tener Ollama disponible en el mismo SO que ATLAS. En Linux, configura y arranca Ollama en una terminal:
@@ -40,7 +57,7 @@ $env:OLLAMA_MODELS = Join-Path (Get-Location) 'data\runtime\models'
 & .\data\runtime\ollama-v0.40.23\ollama.exe serve
 ```
 
-Perfil que se probó en el host accesible de 4 GiB. `qwen2.5:1.5b` Q4_K_M permite comprobar el flujo completo. Para la RTX 4070 de 12 GiB, el candidato es `qwen2.5:7b-instruct-q4_K_M`, publicado también como `qwen2.5:7b`. Configura esa última etiqueta y empieza con `context_tokens = 4096` y `output_tokens = 512`. Comprueba en ese equipo la VRAM pico, el digest, la latencia y la calidad de las fichas antes de adoptarlo. [Ficha oficial de Qwen 2.5 7B](https://ollama.com/library/qwen2.5:7b-instruct-q4_K_M)
+En el portátil se comprobó la inferencia real con `qwen2.5:1.5b` Q4_K_M. Los perfiles de sobremesa son puntos de partida hasta que se puedan medir en esas máquinas.
 
 ```sh
 python -m atlas doctor
@@ -93,8 +110,30 @@ python -m atlas gaming off
 python -m atlas work
 ```
 
-`gaming on` registra la pausa antes de intentar obtener el bloqueo del worker. Si hay una inferencia en curso, deja que termine y repite `gaming on` para comprobar la descarga. El resultado `atlas_models_unloaded: true` indica que Ollama dejó de listar como residentes los modelos de ATLAS. Comprueba el efecto en VRAM con `nvidia-smi`. Los trabajos pendientes conservan sus identificadores. Si se detiene el worker en medio de una generación, se recupera la tarea completa al reanudar. Las generaciones parciales se vuelven a calcular.
+`gaming on` registra la pausa antes de intentar obtener el bloqueo del worker. La pausa se guarda en la base activa y se comunica a las otras bases de la misma cuenta y entorno. Si hay una inferencia en curso, deja que termine y repite `gaming on` para comprobar la descarga. El resultado `atlas_models_unloaded: true` indica que la instancia dedicada dejó de listar modelos residentes. Comprueba el efecto en VRAM con `nvidia-smi`. Los trabajos pendientes conservan sus identificadores. Si se detiene el worker en medio de una generación, se recupera la tarea completa al reanudar. Las generaciones parciales se vuelven a calcular.
 
 Guarda una copia con `python -m atlas backup copia-atlas.sqlite3`. Para probar la restauración, copia el archivo a un directorio nuevo como `atlas.sqlite3`, configura `data_dir` hacia ese directorio y verifica `status`, `jobs`, `memory` y `audit`. Conserva las copias con los mismos permisos que la BD.
+
+## Migrar a otro ordenador
+
+1. Detén el worker de origen para que el punto de corte quede claro. Si hay una tarea activa, deja que termine o conserva su captura para recuperación. Ejecuta `python -m atlas backup copia-atlas.sqlite3` con el mismo `--config` que usaba el worker. SQLite copia de forma consistente las tareas, memoria, evidencias, programas, proyectos y auditoría.
+2. Clona el repositorio en el equipo de destino. Copia por un canal privado `copia-atlas.sqlite3`, el TOML local y los artefactos de proyecto que existan fuera de la base. Deja los tres fuera de Git. Coloca la copia como `atlas.sqlite3` dentro de un directorio de datos nuevo. Conserva la copia original para recuperación.
+3. Ajusta `data_dir` en el TOML si cambió la ruta y deja `hardware_profile = "auto"` para usar el perfil del destino. Retira los valores de modelo y contexto fijados para el equipo anterior si quieres heredar los nuevos. `python -m atlas hardware` muestra el perfil efectivo. En WSL, guarda la base en el sistema de archivos de la distribución. Instala o copia solo los modelos elegidos para ese equipo y comprueba `python -m atlas doctor`.
+4. Verifica `status`, `jobs PROYECTO`, `memory PROYECTO`, `research projects`, `research schedules` y `audit` desde el destino. Si una tarea antigua sigue fijada a un modelo del origen, ejecuta `python -m atlas follow-profile PROYECTO` antes de iniciar el worker. Conserva sus identificadores y actualiza las tareas pendientes y programas de ese proyecto. Los resultados históricos conservan su modelo. Si el origen quedó pausado, ejecuta `gaming off` en el destino cuando quieras trabajar.
+5. Inicia `python -m atlas work --watch` en el destino. Mantén detenido el worker del origen si ambas bases representan la misma cuenta y cartera para evitar ejecutar el mismo período en los dos equipos.
+
+## Comparar modelos en el sobremesa
+
+Haz esta prueba en la RTX 4060 Ti cuando esté disponible. Comprueba primero la RAM real con `python -m atlas hardware`. Descarga manualmente los tres candidatos en ese sobremesa. Los tamaños publicados son los de los pesos, y la carga efectiva añade caché y buffers. [Qwen3 8B, 5,2 GB](https://ollama.com/library/qwen3:8b) · [Qwen2.5 7B, 4,7 GB](https://ollama.com/library/qwen2.5:7b) · [Qwen2.5 Coder 7B, 4,7 GB](https://ollama.com/library/qwen2.5-coder:7b)
+
+```sh
+ollama pull qwen3:8b
+ollama pull qwen2.5:7b
+ollama pull qwen2.5-coder:7b
+python -m atlas init
+python -m atlas benchmark --trials 3 --output data/benchmark-4060ti.json
+```
+
+En `desktop8`, esos son los tres modelos predeterminados del benchmark. En el resto de perfiles se mide el modelo de investigación, y puedes repetir `--model` para elegir otros modelos ya instalados. Usa el mismo contexto al comparar equipos y anota qué más estaba ejecutándose. El informe guarda latencia, tiempo de carga, tokens por segundo, VRAM pico muestreada y RAM disponible mínima del sistema. La prueba de investigación usa evidencias sintéticas y comprueba referencias y campos. Revisa manualmente si la hipótesis se desprende de las evidencias. La prueba de programación evalúa cinco casos de una función aritmética mediante su árbol sintáctico, sin ejecutar código generado. Si faltan recursos, el informe registra el bloqueo sin producir una medición de inferencia.
 
 La voz, el móvil, la creación de prototipos, la publicación y la medición se incorporan según la [hoja de ruta](ROADMAP.md).

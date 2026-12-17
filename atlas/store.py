@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from time import time
 from uuid import uuid4
 
 SCHEMA = (
@@ -74,8 +75,11 @@ class Store:
             if version == 1:
                 for statement in RESEARCH_SCHEMA:
                     db.execute(statement)
-                db.execute("PRAGMA user_version = 2")
-            elif version != 2:
+                version = 2
+            if version == 2:
+                db.execute("ALTER TABLE jobs ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0")
+                db.execute("PRAGMA user_version = 3")
+            elif version != 3:
                 raise RuntimeError(f"Versión de esquema no compatible: {version}.")
 
     def connect(self) -> sqlite3.Connection:
@@ -135,13 +139,43 @@ class Store:
                 )
                 self.event(db, "worker", "job.requeued" if retry else "job.failed", row["id"])
             row = db.execute(
-                "SELECT * FROM jobs WHERE state='queued' ORDER BY rowid LIMIT 1"
+                "SELECT * FROM jobs WHERE state='queued' AND not_before<=? ORDER BY rowid LIMIT 1",
+                (int(time()),),
             ).fetchone()
             if row is None:
                 return None
             db.execute("UPDATE jobs SET state='running', attempts=attempts+1 WHERE id=?", (row["id"],))
             self.event(db, "worker", "job.running", row["id"])
             return dict(row)
+
+    def defer(self, job_id: str, reason: str) -> None:
+        with self.transaction() as db:
+            updated = db.execute(
+                """UPDATE jobs SET state='queued', attempts=attempts-1, not_before=?, error=?
+                   WHERE id=? AND state='running'""",
+                (int(time()) + 30, reason, job_id),
+            )
+            if updated.rowcount != 1:
+                raise RuntimeError("La tarea no está en ejecución.")
+            self.event(db, "worker", "job.resources_deferred", job_id)
+
+    def follow_profile(self, project: str) -> dict:
+        with self.transaction() as db:
+            jobs = db.execute(
+                """SELECT id,payload FROM jobs WHERE project=? AND kind IN ('generate','research')
+                   AND version=1 AND state IN ('queued','running')""", (project,),
+            ).fetchall()
+            schedules = db.execute(
+                "SELECT payload FROM research_schedules WHERE project=?", (project,),
+            ).fetchall()
+            db.executemany("UPDATE jobs SET payload=?, not_before=0 WHERE id=?", (
+                (encode(json.loads(job["payload"]) | {"model": None}), job["id"]) for job in jobs
+            ))
+            db.executemany("UPDATE research_schedules SET payload=? WHERE project=?", (
+                (encode(json.loads(schedule["payload"]) | {"model": None}), project) for schedule in schedules
+            ))
+            self.event(db, "owner", "model.profile_selected", project)
+        return {"project": project, "affected_jobs": len(jobs), "affected_schedules": len(schedules)}
 
     def finish(self, job_id: str, *, result: dict | None = None, error: str | None = None) -> None:
         if (result is None) == (error is None):
@@ -192,12 +226,6 @@ class Store:
                 db.execute("UPDATE settings SET value=? WHERE key='gaming'", (requested,))
                 self.event(db, "owner", f"gaming.{requested}", "local")
             return enabled
-
-    def used_models(self) -> set[str]:
-        rows = self.queries(
-            "SELECT DISTINCT payload FROM jobs WHERE kind IN ('generate','research') AND attempts>0"
-        )
-        return {json.loads(row["payload"])["model"] for row in rows}
 
     def backup(self, target: Path) -> None:
         # Reserve the destination atomically. Never overwrite another database.

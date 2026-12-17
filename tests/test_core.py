@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import socket
 import sqlite3
@@ -45,7 +46,7 @@ class LoopbackHandler(BaseHTTPRequestHandler):
                     self.send_header("Location", "https://example.invalid/")
                     self.end_headers()
                     return
-                item = {"model": MODEL, "digest": DIGEST, "details": {"format": "gguf"}}
+                item = {"model": MODEL, "digest": DIGEST, "size": 986061892, "details": {"format": "gguf"}}
                 if backend.remote:
                     item["remote_host"] = "https://example.invalid/"
                 self.send_json({"models": [item]})
@@ -99,12 +100,23 @@ class CoreTest(unittest.TestCase):
         self.data = self.root / "data"
 
     def command(self, *args, config=None):
-        return [sys.executable, "-m", "atlas", "--config", str(config or self.config), *args]
+        # Keep the subprocess-level CLI tests independent of the host's real memory pressure.
+        launch = (
+            "from unittest.mock import patch; from atlas.hardware import Hardware,GPU; "
+            "from atlas.__main__ import main; "
+            "machine=Hardware('test','test',16384,12000,(GPU('test',4096,4096),)); "
+            "patch('atlas.config.detect', return_value=machine).start(); "
+            "patch('atlas.model.detect', return_value=machine).start(); raise SystemExit(main())"
+        )
+        return [sys.executable, "-c", launch, "--config", str(config or self.config), *args]
+
+    def cli_env(self):
+        return os.environ | {name: str(self.root) for name in ("TMPDIR", "TMP", "TEMP")}
 
     def cli(self, *args, code=0, config=None):
         result = subprocess.run(
             self.command(*args, config=config), cwd=ROOT, timeout=15,
-            capture_output=True, text=True, encoding="utf-8",
+            capture_output=True, text=True, encoding="utf-8", env=self.cli_env(),
         )
         self.assertEqual(result.returncode, code, result.stderr)
         return json.loads(result.stdout) if result.stdout else result.stderr
@@ -115,7 +127,7 @@ class CoreTest(unittest.TestCase):
     def start_worker(self):
         process = subprocess.Popen(
             self.command("work"), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8",
+            text=True, encoding="utf-8", env=self.cli_env(),
         )
 
         def cleanup():

@@ -1,6 +1,7 @@
 """Owner-only command line entry point."""
 
 import argparse
+from dataclasses import asdict
 import json
 from pathlib import Path
 import sqlite3
@@ -8,11 +9,16 @@ import sys
 import time
 from uuid import uuid4
 
-from .config import Settings
+from .benchmark import benchmark
+from .config import Settings, validate_model
+from .hardware import detect
 from .model import Ollama
 from .research import profile
 from .research_store import RESEARCH, ResearchStore
-from .runtime import GENERATE, WorkerBusy, execute, validate_identifier, validate_text, worker_slot
+from .runtime import (
+    GENERATE, WorkerBusy, execute, gaming_flag, inference_slot,
+    validate_identifier, validate_text, worker_slot,
+)
 from .store import Store
 
 
@@ -20,12 +26,14 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m atlas", description="Núcleo local de ATLAS Enterprise.")
     root.add_argument("--config", type=Path, help="Ruta a la configuración TOML.")
     commands = root.add_subparsers(dest="command", required=True)
-    for name in ("init", "doctor", "status", "audit"):
+    for name in ("init", "doctor", "hardware", "status", "audit"):
         commands.add_parser(name)
     ask = commands.add_parser("enqueue")
     ask.add_argument("project", type=validate_identifier)
     ask.add_argument("prompt", type=validate_text)
     ask.add_argument("--key", type=validate_identifier, help="Clave de idempotencia dentro del proyecto.")
+    ask.add_argument("--purpose", choices=("generate", "coding"), default="generate")
+    ask.add_argument("--model", type=validate_model, help="Fija el modelo para esta tarea.")
     work = commands.add_parser("work")
     work.add_argument("--watch", action="store_true", help="Procesa la cola en primer plano.")
     jobs = commands.add_parser("jobs")
@@ -38,6 +46,11 @@ def parser() -> argparse.ArgumentParser:
     gaming = commands.add_parser("gaming")
     gaming.add_argument("mode", choices=("on", "off"))
     commands.add_parser("backup").add_argument("target", type=Path)
+    commands.add_parser("follow-profile").add_argument("project", type=validate_identifier)
+    bench = commands.add_parser("benchmark", help="Mide modelos ya instalados sin usar Internet.")
+    bench.add_argument("--model", type=validate_model, action="append", default=[])
+    bench.add_argument("--trials", type=int, default=1)
+    bench.add_argument("--output", type=Path)
     research = commands.add_parser("research", help="Investiga oportunidades en fuentes públicas.")
     actions = research.add_subparsers(dest="action", required=True)
     for action in ("run", "schedule"):
@@ -45,6 +58,7 @@ def parser() -> argparse.ArgumentParser:
         setup.add_argument("project", type=validate_identifier)
         setup.add_argument("topic")
         setup.add_argument("--term", dest="terms", action="append", required=True)
+        setup.add_argument("--model", type=validate_model, help="Fija el modelo del trabajo o programa.")
         if action == "schedule":
             setup.add_argument("--every-hours", type=int, required=True)
     for action in ("pause", "rank"):
@@ -65,11 +79,11 @@ def report(result: dict | list) -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
 
 
-def run_research(args: argparse.Namespace, settings: Settings, store: Store) -> None:
+def run_research(args: argparse.Namespace, store: Store) -> None:
     research = ResearchStore(store)
     match args.action:
         case "run" | "schedule":
-            payload = profile(settings.model, args.topic, args.terms)
+            payload = profile(args.model, args.topic, args.terms)
             if args.action == "run":
                 report({"id": store.enqueue(args.project, *RESEARCH, uuid4().hex, payload)})
             else:
@@ -103,9 +117,12 @@ def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
         case "doctor":
             report(ollama.check())
         case "enqueue":
+            payload = {"model": args.model, "prompt": args.prompt}
+            if args.purpose == "coding":
+                payload["purpose"] = args.purpose
             job_id = store.enqueue(
                 args.project, *GENERATE, args.key or uuid4().hex,
-                {"model": settings.model, "prompt": args.prompt},
+                payload,
             )
             report({"id": job_id})
         case "work":
@@ -117,7 +134,7 @@ def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
                         raise
                     result = {"state": "busy"}
                 state = result["state"]
-                if not args.watch or state in {"done", "failed"}:
+                if not args.watch or state in {"done", "failed", "deferred"}:
                     report(result)
                 if not args.watch:
                     return int(state == "failed")
@@ -129,7 +146,7 @@ def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
             report(store.queries("SELECT * FROM audit ORDER BY id DESC LIMIT 100"))
         case "status":
             report({
-                "gaming": store.gaming(),
+                "gaming": store.gaming() or gaming_flag(),
                 "queue": store.queries("SELECT state, COUNT(*) AS count FROM jobs GROUP BY state"),
             })
         case "remember":
@@ -140,16 +157,36 @@ def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
             enable = args.mode == "on"
             if enable:
                 store.gaming(True)
-            with worker_slot(settings.data_dir):
+                gaming_flag(True)
+            with worker_slot(settings.data_dir), inference_slot():
                 store.gaming(enable)
                 if enable:
-                    ollama.unload(store.used_models() | {settings.model})
+                    gaming_flag(True)
+                    ollama.unload()
+                else:
+                    gaming_flag(False)
             report({"gaming": enable, "atlas_models_unloaded": True} if enable else {"gaming": False})
         case "backup":
             store.backup(args.target)
             report({"backup": str(args.target.resolve())})
+        case "follow-profile":
+            with worker_slot(settings.data_dir):
+                report(store.follow_profile(args.project))
+        case "benchmark":
+            with worker_slot(settings.data_dir), inference_slot():
+                if store.gaming() or gaming_flag():
+                    raise ValueError("Desactiva el modo gaming antes de medir.")
+                result = benchmark(ollama, settings, args.model, args.trials)
+            if args.output is not None:
+                with args.output.open("x", encoding="utf-8") as file:
+                    json.dump(result, file, ensure_ascii=False, indent=2)
+                    file.write("\n")
+            report(result)
+            return int(not any(
+                "error" not in row[case] for row in result["trials"] for case in ("research", "coding")
+            ))
         case "research":
-            run_research(args, settings, store)
+            run_research(args, store)
     return 0
 
 
@@ -158,6 +195,20 @@ def main() -> int:
     sys.stderr.reconfigure(encoding="utf-8")
     args = parser().parse_args()
     try:
+        if args.command == "hardware":
+            hardware = detect()
+            settings = Settings.load(args.config, hardware=hardware)
+            report(asdict(hardware) | {
+                "active_profile": settings.hardware_profile,
+                "models": {task: settings.model_for(task) for task in ("generate", "research", "coding")},
+                "context_tokens": settings.context_tokens,
+                "output_tokens": settings.output_tokens,
+                "max_model_mib": settings.max_model_mib,
+                "reserve_vram_mib": settings.reserve_vram_mib,
+                "reserve_ram_mib": settings.reserve_ram_mib,
+                "keep_alive_seconds": settings.keep_alive_seconds,
+            })
+            return 0
         settings = Settings.load(args.config)
         return run(args, settings, Store(settings.data_dir))
     except (ValueError, RuntimeError, sqlite3.Error, OSError) as error:

@@ -179,6 +179,14 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(self.research.approve_project(request_id, request["digest"])["state"], "validation")
         with self.assertRaisesRegex(ValueError, "consumida"):
             self.research.approve_project(request_id, request["digest"])
+        destination = self.data / "migration"
+        destination.mkdir()
+        self.store.backup(destination / "atlas.sqlite3")
+        restored = Store(destination)
+        self.assertEqual(restored.queries("SELECT slug FROM business_projects"), [{"slug": "validar"}])
+        report = ResearchStore(restored).ranking("pyme")[0]["report"]
+        self.assertEqual(report["id"], opportunity)
+        self.assertEqual(len(report["observed"]), 3)
 
     def test_migration_preserves_existing_data(self):
         previous = self.data / "old"

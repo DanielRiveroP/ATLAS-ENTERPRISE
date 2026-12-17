@@ -20,8 +20,9 @@ FIELDS = {"propuesta": "Producto digital y cliente en una frase.",
           **ASSESSMENTS, "prueba": "Siguiente experimento privado y verificable."}
 
 
-def profile(model: str, topic: str, terms: list[str]) -> dict:
-    validate_model(model)
+def profile(model: str | None, topic: str, terms: list[str]) -> dict:
+    if model is not None:
+        validate_model(model)
     if not isinstance(topic, str) or not topic.strip() or len(topic) > 160 or not topic.isprintable():
         raise ValueError("El tema debe tener entre 1 y 160 caracteres visibles.")
     if not isinstance(terms, list) or not 1 <= len(terms) <= 8 or any(
@@ -67,7 +68,7 @@ def rank(selected: list[dict], terms: list[str], proposal: dict) -> tuple[int, s
     return score, classification, [row["id"] for row in relevant]
 
 
-def suggest(gateway: ModelGateway, model: str, topic: str, selected: list[dict]) -> tuple[dict, dict]:
+def suggest(gateway: ModelGateway, model: str | None, topic: str, selected: list[dict]) -> tuple[dict, dict]:
     refs = {f"E{number}": item for number, item in enumerate(selected, 1)}
     snippets = [{"id": ref, "title": item["title"][:185], "excerpt": item["excerpt"][:140],
                  "tipo": item["kind"]} for ref, item in refs.items()]
@@ -116,6 +117,7 @@ def suggest(gateway: ModelGateway, model: str, topic: str, selected: list[dict])
     proposal["senal"] = refs[proposal["senal"]]["id"]
     metadata = {"model": generation.model, "model_digest": generation.digest,
                 "tokens": generation.tokens, "duration_ns": generation.duration_ns,
+                "eval_duration_ns": generation.eval_duration_ns, "load_duration_ns": generation.load_duration_ns,
                 "discarded_fields": discarded}
     return proposal, metadata
 

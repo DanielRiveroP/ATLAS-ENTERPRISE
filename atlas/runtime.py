@@ -7,8 +7,10 @@ import json
 import os
 from pathlib import Path
 import re
+import tempfile
 
 from .config import validate_model
+from .hardware import ResourcesBusy
 from .model import ModelError, ModelGateway
 from .research import investigate
 from .research_store import RESEARCH, ResearchStore
@@ -46,6 +48,30 @@ def worker_slot(data_dir: Path):
             yield
 
 
+def runtime_dir() -> Path:
+    account = str(os.getuid()) if hasattr(os, "getuid") else Path.home().name
+    return Path(tempfile.gettempdir()) / f"atlas-inference-{account}"
+
+
+@contextmanager
+def inference_slot():
+    # All ATLAS data directories of this OS account share the device slot.
+    directory = runtime_dir()
+    directory.mkdir(mode=0o700, exist_ok=True)
+    with worker_slot(directory):
+        yield
+
+
+def gaming_flag(enabled: bool | None = None) -> bool:
+    marker = runtime_dir() / "gaming"
+    if enabled is True:
+        marker.parent.mkdir(mode=0o700, exist_ok=True)
+        marker.touch()
+    elif enabled is False:
+        marker.unlink(missing_ok=True)
+    return marker.exists()
+
+
 def validate_identifier(value: str) -> str:
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}", value):
         raise ValueError("Identificador inválido. Usa hasta 80 letras ASCII, números, puntos, guiones o _.")
@@ -59,10 +85,11 @@ def validate_text(text: str) -> str:
 
 
 def execute(store: Store, gateway: ModelGateway) -> dict:
-    with worker_slot(store.path.parent):
+    with worker_slot(store.path.parent), inference_slot():
+        if gaming_flag() or store.gaming():
+            return {"state": "paused"}
         research = ResearchStore(store)
-        if not store.gaming():
-            research.dispatch_due()
+        research.dispatch_due()
         job = store.claim(replayable={GENERATE, RESEARCH})
         if job is None:
             return {"state": "paused" if store.gaming() else "idle"}
@@ -73,15 +100,25 @@ def execute(store: Store, gateway: ModelGateway) -> dict:
                 raise ValueError("La carga de trabajo debe ser un objeto JSON.")
             match job["kind"], job["version"]:
                 case kind if kind == GENERATE:
-                    if set(payload) != {"prompt", "model"}:
+                    if set(payload) - {"prompt", "model", "purpose"} or not {"prompt", "model"} <= payload.keys():
                         raise ValueError("La carga de la tarea no corresponde a generate v1.")
-                    model = validate_model(payload["model"])
+                    model = payload["model"]
+                    if model is not None:
+                        validate_model(model)
+                    purpose = payload.get("purpose", "generate")
+                    if purpose not in ("generate", "coding"):
+                        raise ValueError("El propósito de la tarea no está habilitado.")
                     prompt = validate_text(payload["prompt"])
-                    result = asdict(gateway.generate(model, prompt))
+                    generation = (gateway.generate(model, prompt, purpose="coding") if purpose == "coding"
+                                  else gateway.generate(model, prompt))
+                    result = asdict(generation)
                 case kind if kind == RESEARCH:
                     result = investigate(research, gateway, job, payload)
                 case _:
                     raise ValueError("El trabajo no tiene una capacidad habilitada.")
+        except ResourcesBusy as error:
+            store.defer(job_id, str(error))
+            return {"id": job_id, "state": "deferred", "error": str(error)}
         except (ValueError, ModelError) as error:
             store.finish(job_id, error=str(error))
             return {"id": job_id, "state": "failed", "error": str(error)}
