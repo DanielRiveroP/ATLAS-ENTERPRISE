@@ -27,6 +27,32 @@ SCHEMA = (
     "INSERT INTO settings VALUES ('gaming', 'off')",
 )
 
+RESEARCH_SCHEMA = (
+    """CREATE TABLE research_schedules (
+        project TEXT PRIMARY KEY, payload TEXT NOT NULL, interval_seconds INTEGER NOT NULL,
+        next_due INTEGER NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
+    )""",
+    """CREATE TABLE research_evidence (
+        id TEXT PRIMARY KEY, record TEXT NOT NULL
+    )""",
+    """CREATE TABLE research_runs (
+        job_id TEXT PRIMARY KEY REFERENCES jobs(id), signals TEXT NOT NULL,
+        sources TEXT NOT NULL, result TEXT
+    )""",
+    """CREATE TABLE research_opportunities (
+        id TEXT PRIMARY KEY, project TEXT NOT NULL, job_id TEXT NOT NULL REFERENCES research_runs(job_id),
+        score INTEGER NOT NULL, classification TEXT NOT NULL, report TEXT NOT NULL
+    )""",
+    """CREATE TABLE research_approvals (
+        id TEXT PRIMARY KEY, opportunity TEXT NOT NULL REFERENCES research_opportunities(id),
+        action TEXT NOT NULL, digest TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER
+    )""",
+    """CREATE TABLE business_projects (
+        slug TEXT PRIMARY KEY, opportunity TEXT NOT NULL UNIQUE REFERENCES research_opportunities(id),
+        approval TEXT NOT NULL UNIQUE REFERENCES research_approvals(id), opened INTEGER NOT NULL
+    )""",
+)
+
 
 def encode(value: dict) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
@@ -44,8 +70,12 @@ class Store:
             if version == 0:
                 for statement in SCHEMA:
                     db.execute(statement)
-                db.execute("PRAGMA user_version = 1")
-            elif version != 1:
+                version = 1
+            if version == 1:
+                for statement in RESEARCH_SCHEMA:
+                    db.execute(statement)
+                db.execute("PRAGMA user_version = 2")
+            elif version != 2:
                 raise RuntimeError(f"Versión de esquema no compatible: {version}.")
 
     def connect(self) -> sqlite3.Connection:
@@ -53,6 +83,7 @@ class Store:
             raise RuntimeError("ATLAS requiere SQLite 3.37 o superior.")
         db = sqlite3.connect(self.path, isolation_level=None, timeout=5)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys = ON")
         return db
 
     @contextmanager
@@ -68,32 +99,35 @@ class Store:
         )
 
     def enqueue(self, project: str, kind: str, version: int, key: str, payload: dict) -> str:
-        encoded = encode(payload)
         with self.transaction() as db:
-            prior = db.execute(
-                "SELECT id,kind,version,payload FROM jobs WHERE project=? AND request_key=?",
-                (project, key),
-            ).fetchone()
-            if prior:
-                if (prior["kind"], prior["version"], prior["payload"]) != (kind, version, encoded):
-                    raise ValueError("La clave ya identifica una tarea con otros datos.")
-                return prior["id"]
-            job_id = uuid4().hex
-            db.execute(
-                """INSERT INTO jobs (id,project,kind,version,state,request_key,payload)
-                   VALUES (?,?,?,?,'queued',?,?)""",
-                (job_id, project, kind, version, key, encoded),
-            )
-            self.event(db, "owner", "job.queued", job_id)
-            return job_id
+            return self.enqueue_in(db, project, kind, version, key, payload, actor="owner")
 
-    def claim(self, replayable: tuple[str, int]) -> dict | None:
+    def enqueue_in(self, db, project, kind, version, key, payload, *, actor: str) -> str:
+        encoded = encode(payload)
+        prior = db.execute(
+            "SELECT id,kind,version,payload FROM jobs WHERE project=? AND request_key=?",
+            (project, key),
+        ).fetchone()
+        if prior:
+            if (prior["kind"], prior["version"], prior["payload"]) != (kind, version, encoded):
+                raise ValueError("La clave ya identifica una tarea con otros datos.")
+            return prior["id"]
+        job_id = uuid4().hex
+        db.execute(
+            """INSERT INTO jobs (id,project,kind,version,state,request_key,payload)
+               VALUES (?,?,?,?,'queued',?,?)""",
+            (job_id, project, kind, version, key, encoded),
+        )
+        self.event(db, actor, "job.queued", job_id)
+        return job_id
+
+    def claim(self, replayable: set[tuple[str, int]]) -> dict | None:
         # The runtime's exclusive lock proves no previous worker is still running.
         with self.transaction() as db:
             if db.execute("SELECT value FROM settings WHERE key='gaming'").fetchone()[0] == "on":
                 return None
             for row in db.execute("SELECT id,kind,version,attempts FROM jobs WHERE state='running'").fetchall():
-                retry = (row["kind"], row["version"]) == replayable and row["attempts"] < 2
+                retry = (row["kind"], row["version"]) in replayable and row["attempts"] < 2
                 state = "queued" if retry else "failed"
                 db.execute(
                     "UPDATE jobs SET state=?, error=? WHERE id=?",
@@ -160,7 +194,9 @@ class Store:
             return enabled
 
     def used_models(self) -> set[str]:
-        rows = self.queries("SELECT DISTINCT payload FROM jobs WHERE kind='generate' AND attempts>0")
+        rows = self.queries(
+            "SELECT DISTINCT payload FROM jobs WHERE kind IN ('generate','research') AND attempts>0"
+        )
         return {json.loads(row["payload"])["model"] for row in rows}
 
     def backup(self, target: Path) -> None:

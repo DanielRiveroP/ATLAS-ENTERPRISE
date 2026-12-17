@@ -20,10 +20,12 @@ class Generation:
     digest: str
     text: str
     reason: str | None
+    tokens: int | None = None
+    duration_ns: int | None = None
 
 
 class ModelGateway(Protocol):
-    def generate(self, model: str, prompt: str) -> Generation: ...
+    def generate(self, model: str, prompt: str, *, schema: dict | None = None) -> Generation: ...
 
 
 class Ollama:
@@ -88,9 +90,9 @@ class Ollama:
             "running_models": self._models("/api/ps"),
         }
 
-    def generate(self, model: str, prompt: str) -> Generation:
+    def generate(self, model: str, prompt: str, *, schema: dict | None = None) -> Generation:
         digest = self._local_digest(model)
-        result = self._request("/api/generate", {
+        request = {
             "model": model,
             "prompt": prompt,
             "stream": False,
@@ -99,7 +101,11 @@ class Ollama:
                 "num_ctx": self.settings.context_tokens,
                 "num_predict": self.settings.output_tokens,
             },
-        })
+        }
+        if schema is not None:
+            request["format"] = schema
+            request["options"]["temperature"] = 0
+        result = self._request("/api/generate", request)
         output = result.get("response")
         reason = result.get("done_reason")
         if (
@@ -111,7 +117,11 @@ class Ollama:
             raise ModelError("Ollama no devolvió una generación final válida.")
         if self._local_digest(model) != digest:
             raise ModelError("El digest del modelo cambió durante la generación.")
-        return Generation(model, digest, output, reason)
+        tokens, duration = result.get("eval_count"), result.get("total_duration")
+        return Generation(
+            model, digest, output, reason,
+            tokens if type(tokens) is int else None, duration if type(duration) is int else None,
+        )
 
     def unload(self, models: set[str]) -> None:
         running = self._models("/api/ps")

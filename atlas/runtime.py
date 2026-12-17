@@ -10,6 +10,8 @@ import re
 
 from .config import validate_model
 from .model import ModelError, ModelGateway
+from .research import investigate
+from .research_store import RESEARCH, ResearchStore
 from .store import Store
 
 GENERATE = ("generate", 1)
@@ -58,21 +60,34 @@ def validate_text(text: str) -> str:
 
 def execute(store: Store, gateway: ModelGateway) -> dict:
     with worker_slot(store.path.parent):
-        job = store.claim(replayable=GENERATE)
+        research = ResearchStore(store)
+        if not store.gaming():
+            research.dispatch_due()
+        job = store.claim(replayable={GENERATE, RESEARCH})
         if job is None:
             return {"state": "paused" if store.gaming() else "idle"}
         job_id = job["id"]
         try:
-            if (job["kind"], job["version"]) != GENERATE:
-                raise ValueError("El trabajo no tiene una capacidad habilitada.")
             payload = json.loads(job["payload"])
-            if not isinstance(payload, dict) or set(payload) != {"prompt", "model"}:
-                raise ValueError("La carga de la tarea no corresponde a generate v1.")
-            model = validate_model(payload["model"])
-            prompt = validate_text(payload["prompt"])
-            result = asdict(gateway.generate(model, prompt))
+            if not isinstance(payload, dict):
+                raise ValueError("La carga de trabajo debe ser un objeto JSON.")
+            match job["kind"], job["version"]:
+                case kind if kind == GENERATE:
+                    if set(payload) != {"prompt", "model"}:
+                        raise ValueError("La carga de la tarea no corresponde a generate v1.")
+                    model = validate_model(payload["model"])
+                    prompt = validate_text(payload["prompt"])
+                    result = asdict(gateway.generate(model, prompt))
+                case kind if kind == RESEARCH:
+                    result = investigate(research, gateway, job, payload)
+                case _:
+                    raise ValueError("El trabajo no tiene una capacidad habilitada.")
         except (ValueError, ModelError) as error:
             store.finish(job_id, error=str(error))
             return {"id": job_id, "state": "failed", "error": str(error)}
+        if job["kind"] == RESEARCH[0] and result["state"] in {"analysis_unavailable", "sources_unavailable"}:
+            error = result.get("error", "Ninguna fuente de investigación respondió correctamente.")
+            store.finish(job_id, error=error)
+            return {"id": job_id, "state": "failed", "result": result}
         store.finish(job_id, result=result)
         return {"id": job_id, "state": "done", "result": result}

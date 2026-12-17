@@ -141,7 +141,7 @@ class CoreTest(unittest.TestCase):
             self.assertEqual(self.cli("jobs", "negocio-a")[0]["result"]["digest"], DIGEST)
             self.assertEqual(self.cli("work"), {"state": "idle"})
             self.assertEqual(server.requests[0]["keep_alive"], 0)
-            self.assertEqual(server.requests[0]["options"], {"num_ctx": 2048, "num_predict": 256})
+            self.assertEqual(server.requests[0]["options"], {"num_ctx": 3072, "num_predict": 512})
             self.assertEqual(len(server.requests), 1)
             events = [entry["event"] for entry in self.cli("audit")]
             self.assertEqual(events, ["job.done", "job.running", "memory.saved", "job.queued"])
@@ -200,9 +200,9 @@ class CoreTest(unittest.TestCase):
         self.configure()
         store = Store(self.data)
         store.enqueue("p", "generate", 1, "key", {"prompt": "Lost", "model": MODEL})
-        self.assertIsNotNone(store.claim(("generate", 1)))
-        self.assertIsNotNone(store.claim(("generate", 1)))
-        self.assertIsNone(store.claim(("generate", 1)))
+        self.assertIsNotNone(store.claim({("generate", 1)}))
+        self.assertIsNotNone(store.claim({("generate", 1)}))
+        self.assertIsNone(store.claim({("generate", 1)}))
         self.assertEqual(self.cli("jobs", "p")[0]["state"], "failed")
 
     def test_unsupported_capability_is_rejected_by_worker(self):

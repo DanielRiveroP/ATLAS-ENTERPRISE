@@ -22,8 +22,8 @@ class Settings:
     data_dir: Path
     model: str = "qwen2.5:1.5b"
     ollama_port: int = 11434
-    context_tokens: int = 2048
-    output_tokens: int = 256
+    context_tokens: int = 3072
+    output_tokens: int = 512
     timeout_seconds: int = 180
 
     @classmethod

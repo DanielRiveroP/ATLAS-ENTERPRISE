@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from .config import Settings
 from .model import Ollama
+from .research import profile
+from .research_store import RESEARCH, ResearchStore
 from .runtime import GENERATE, WorkerBusy, execute, validate_identifier, validate_text, worker_slot
 from .store import Store
 
@@ -36,11 +38,61 @@ def parser() -> argparse.ArgumentParser:
     gaming = commands.add_parser("gaming")
     gaming.add_argument("mode", choices=("on", "off"))
     commands.add_parser("backup").add_argument("target", type=Path)
+    research = commands.add_parser("research", help="Investiga oportunidades en fuentes públicas.")
+    actions = research.add_subparsers(dest="action", required=True)
+    for action in ("run", "schedule"):
+        setup = actions.add_parser(action)
+        setup.add_argument("project", type=validate_identifier)
+        setup.add_argument("topic")
+        setup.add_argument("--term", dest="terms", action="append", required=True)
+        if action == "schedule":
+            setup.add_argument("--every-hours", type=int, required=True)
+    for action in ("pause", "rank"):
+        actions.add_parser(action).add_argument("project", type=validate_identifier)
+    actions.add_parser("schedules")
+    actions.add_parser("show").add_argument("job", type=validate_identifier)
+    request = actions.add_parser("request")
+    request.add_argument("opportunity", type=validate_identifier)
+    request.add_argument("target", type=validate_identifier)
+    approve = actions.add_parser("approve")
+    approve.add_argument("request", type=validate_identifier)
+    approve.add_argument("--digest", required=True)
+    actions.add_parser("projects")
     return root
 
 
 def report(result: dict | list) -> None:
     print(json.dumps(result, ensure_ascii=False, indent=2), flush=True)
+
+
+def run_research(args: argparse.Namespace, settings: Settings, store: Store) -> None:
+    research = ResearchStore(store)
+    match args.action:
+        case "run" | "schedule":
+            payload = profile(settings.model, args.topic, args.terms)
+            if args.action == "run":
+                report({"id": store.enqueue(args.project, *RESEARCH, uuid4().hex, payload)})
+            else:
+                report(research.schedule(args.project, payload, args.every_hours))
+        case "pause":
+            research.pause(args.project)
+            report({"project": args.project, "schedule_paused": True})
+        case "schedules":
+            report(research.schedules())
+        case "show":
+            snapshot = research.run(args.job)
+            if snapshot is None:
+                raise ValueError("La investigación todavía no tiene una captura de fuentes.")
+            snapshot["signals"] = research.evidence(snapshot["signals"])
+            report(snapshot)
+        case "rank":
+            report(research.ranking(args.project))
+        case "request":
+            report(research.propose_project(args.opportunity, args.target))
+        case "approve":
+            report(research.approve_project(args.request, args.digest))
+        case "projects":
+            report(store.queries("SELECT * FROM business_projects ORDER BY opened DESC"))
 
 
 def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
@@ -96,6 +148,8 @@ def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
         case "backup":
             store.backup(args.target)
             report({"backup": str(args.target.resolve())})
+        case "research":
+            run_research(args, settings, store)
     return 0
 
 
