@@ -1,6 +1,8 @@
 # ATLAS Enterprise
 
-**Llamada al iPhone bloqueado** · [Piloto Linphone, Asterisk y Oracle Cloud](SIP.md). Permite preparar una llamada saliente a una única cuenta SIP personal. La activación automática es opcional, con un intento diario ante nuevas empresas. Pendiente de prueba de extremo a extremo con proveedor, VM y teléfono reales.
+**Instalación asistida desde el navegador** · [Guía de ATLAS.pyz](CASA.md). Sube un solo archivo a Oracle Cloud Shell y ejecuta `python3 ATLAS.pyz`. Configura de cero a seis intentos diarios con pausa de una hora y una llamada por lote nuevo. Requiere cuentas de Oracle, Cloudflare y Linphone.
+
+**Llamada al iPhone bloqueado** · [Instalación manual con Linphone, Asterisk y Oracle Cloud](SIP.md). Permite preparar una llamada saliente a una única cuenta SIP personal. La activación automática es opcional. Pendiente de prueba de extremo a extremo con proveedor, VM y teléfono reales.
 
 ATLAS es una infraestructura local para investigar oportunidades de negocio, crear prototipos, preparar su promoción y medir resultados bajo el control del propietario. El núcleo registra trabajos y ATLAS Research convierte señales verificables de fuentes públicas en propuestas que el propietario puede revisar. [Hoja de ruta](ROADMAP.md) · [Progreso comprobado](PROGRESS.md)
 

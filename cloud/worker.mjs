@@ -41,7 +41,8 @@ async function scan(env,alert){
  }
  if(alert)for(const l of fresh)seen.add(l.id);
  const batch={leads:[...fresh,...leads.filter(l=>!fresh.includes(l))],seen:[...seen],sent,date,
-  callDate:alert&&fresh.length?date:old.callDate};
+  callDate:alert&&fresh.length?date:old.callDate,
+  callEvent:alert&&fresh.length?Date.now():old.callEvent};
  await env.RADAR.put('batch',JSON.stringify(batch));return batch;
 }
 async function reply(env,path,input){
@@ -91,7 +92,7 @@ export default {
   try{
    if(path==='/pending'){
     const batch=await env.RADAR.get('batch','json');
-    return Response.json({date:batch?.callDate||null},{headers});
+    return Response.json({date:batch?.callDate||null,event:batch?.callEvent||null},{headers});
    }
    return Response.json(await reply(env,path,await request.json()),{headers})
   }
