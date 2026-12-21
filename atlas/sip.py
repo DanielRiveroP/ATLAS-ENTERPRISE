@@ -25,6 +25,8 @@ STATE = Path("/var/lib/atlas-sip")
 CONFIG = Path("/etc/atlas-sip.json")
 PORT = 19092
 SILENCE = bytes(320)
+CHECK_SILENCE = 180
+WAIT_AFTER_CHECK = 60
 
 
 def user(name):
@@ -116,14 +118,16 @@ class Voice:
     def __init__(self, config):
         self.config = config
         self.position = 0
+        self.lead_id = None
         self.history = []
         self.audio = Audio()
         self.audio.piper_path = "/opt/atlas/voice/es_ES-davefx-medium.onnx"
         self.audio.cinema = True
 
-    def turn(self, pcm=None, alert=False):
+    def turn(self, pcm=None, event=None):
         data = post(self.config, "start" if pcm is None else "turn",
-                    {"position": self.position, "history": self.history, "alert": alert,
+                    {"position": self.position, "history": self.history, "alert": event is not None,
+                     "event": event, "leadId": self.lead_id,
                      "pcm": "" if pcm is None else pcm_wav(pcm)})
         if data.get("ended"):
             return None
@@ -131,7 +135,8 @@ class Voice:
         if not text:
             return b""
         self.position = data.get("position", 0)
-        self.history = (self.history + [[data.get("heard", ""), text]])[-3:]
+        self.lead_id = data.get("leadId")
+        self.history = (self.history + [[data.get("heard", ""), text]])[-8:]
         return self.speak(text)
 
     def speak(self, text):
@@ -175,14 +180,15 @@ async def packet(reader):
     return kind, await reader.readexactly(length)
 
 
-async def bridge(reader, writer, voice, greeting):
+async def bridge(reader, writer, voice, greeting, clock=time.monotonic):
     detector, buffer, output = Detector(), bytearray(), bytearray(greeting)
     running = True
     pending = None
-    last = time.monotonic()
+    last = clock()
+    prompted = False
 
     async def stream():
-        nonlocal running, pending, last
+        nonlocal running, pending, last, prompted
         while running:
             if pending and pending.done():
                 reply = pending.result()
@@ -191,10 +197,16 @@ async def bridge(reader, writer, voice, greeting):
                     running = False
                     return
                 output.extend(reply)
-                last = time.monotonic()
-            if time.monotonic() - last > 55:
+                last = clock()
+            if output or pending:
+                last = clock()
+            elif prompted and clock() - last >= WAIT_AFTER_CHECK:
                 running = False
                 return
+            elif not prompted and clock() - last >= CHECK_SILENCE:
+                prompted = True
+                pending = asyncio.create_task(asyncio.to_thread(
+                    voice.speak, "¿Sigues ahí? Si quieres continuar, te escucho."))
             frame = bytes(output[:320]).ljust(320, b"\0")
             del output[:320]
             writer.write(b"\x10\x01\x40" + frame)
@@ -202,7 +214,7 @@ async def bridge(reader, writer, voice, greeting):
             await asyncio.sleep(.02)
 
     async def listen():
-        nonlocal pending, last
+        nonlocal pending, last, prompted
         while running:
             kind, data = await packet(reader)
             if kind in (0, 255):
@@ -215,7 +227,8 @@ async def bridge(reader, writer, voice, greeting):
                 del buffer[:320]
                 if cut:
                     output.clear()
-                    last = time.monotonic()
+                    prompted = False
+                    last = clock()
                 if pcm:
                     pending = asyncio.create_task(asyncio.to_thread(voice.turn, pcm))
                     buffer.clear()
@@ -223,7 +236,7 @@ async def bridge(reader, writer, voice, greeting):
 
     tasks = [asyncio.create_task(stream()), asyncio.create_task(listen())]
     try:
-        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=300)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in done:
             t.result()
     finally:
@@ -261,9 +274,9 @@ async def dial(config, voice, greeting, date=None):
         try:
             await asyncio.wait_for(accepted.wait(), timeout=42)
             print("Canal de audio conectado.", flush=True)
-            await asyncio.wait_for(finished.wait(), timeout=310)
+            await finished.wait()
         except TimeoutError:
-            print("Sin conexión de audio o fin del tiempo máximo. No se repite.")
+            print("Sin respuesta al marcar. No se repite.")
             if not date:
                 raise SystemExit(2)
         finally:
@@ -309,12 +322,15 @@ def main():
     now = datetime.now(ZoneInfo("Atlantic/Canary"))
     today = now.date().isoformat()
     marker = None
+    event = None
     if action == "poll":
         limit = config.get("daily_limit", 1)
         if not limit or not due(now, today, None):
             return
-        marker = slot(STATE, now, post(config, "pending", {}), limit)
-        if not marker:
+        batch = post(config, "pending", {})
+        marker = slot(STATE, now, batch, limit)
+        event = batch.get("event")
+        if not marker or not event:
             return
     elif action == "check":
         if "date" not in post(config, "pending", {}):
@@ -322,7 +338,7 @@ def main():
     if action == "test" and input("Llamar a tu cuenta " + config["owner"] + ". Escribe LLAMAR > ") != "LLAMAR":
         return
     voice = Voice(config)
-    greeting = voice.turn(alert=action == "poll")
+    greeting = voice.turn(event=event)
     if not greeting:
         raise RuntimeError("Sin locución inicial. No se marca.")
     if action == "check":

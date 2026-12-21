@@ -83,7 +83,7 @@ sudo systemctl enable --now atlas-sip.timer
 systemctl list-timers atlas-sip.timer
 ```
 
-Ya puedes cerrar SSH y apagar el PC. La VM consulta cada 15 minutos de 10 a 20, hora canaria. Una marca local reserva un único intento al día, incluso si nadie responde. No hay rellamadas automáticas tras reservar el intento. Los fallos de preparación previos a marcar sí pueden reintentarse. El límite es de cinco minutos por conversación y unos 55 segundos de inactividad. El número de destino no depende del modelo ni del registro turístico. Para detener las llamadas y revisar el estado usa
+Ya puedes cerrar SSH y apagar el PC. La VM consulta cada 15 minutos de 10 a 20, hora canaria. La ruta manual reserva un intento diario por defecto. No hay rellamadas automáticas tras reservar el intento. Los fallos de preparación previos a marcar sí pueden reintentarse. ATLAS no limita la duración de una llamada activa. Tras tres minutos de silencio pregunta si sigues ahí y espera un minuto más antes de colgar. El número de destino no depende del modelo ni del registro turístico. Para detener las llamadas y revisar el estado usa
 
 ```sh
 sudo systemctl disable --now atlas-sip.timer

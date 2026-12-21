@@ -1,5 +1,11 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Conversación continua y evaluación comercial
+
+- Eliminados los cortes por duración del puente SIP, la espera de la llamada, el servicio y el comando de prueba. Tras 180 segundos de silencio se pregunta si el interlocutor sigue presente y se esperan otros 60 segundos. El contexto de la nube conserva hasta ocho turnos recientes.
+- Evaluación de IA por empresa con resultados estructurados y validados. Se guarda la prioridad, hipótesis, tema de entrevista y decisión. Se revisan hasta ocho fichas por ciclo, con prioridad para altas y cambios. Si falta una evaluación válida, esa ficha no genera llamada. [Criterios y horarios](CASA.md).
+- Pasaron 76 pruebas Python y dos pruebas Node. Se simularon doce minutos de diálogo y el aviso tras inactividad. Con una copia real del catálogo de Canarias y un modelo simulado se evaluaron 219 nombres en 28 tandas sin avisos iniciales. Se probaron errores de cuota, respuestas inválidas, deduplicación y descarte del aviso obsoleto. No se verificaron los servicios reales, la precisión comercial ni el audio en el iPhone.
+
 ## 21 de diciembre de 2026 · Recepción y avisos por relevancia
 
 - Añadidos el servicio de recepción por AudioSocket, la ruta de registro y los filtros de identidad SIP. La instalación nueva habilita la recepción y ofrece avisos automáticos sin cupo diario, con criterio explícito de relevancia, horario, pausa y deduplicación. Los avisos siguen desactivados hasta confirmarlos.

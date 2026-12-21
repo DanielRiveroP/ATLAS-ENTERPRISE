@@ -214,7 +214,8 @@ done
 def ssh(ip, command, data=None, live=False):
     return run(["ssh", "-i", str(ROOT / "admin"), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
                 "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" +
-                str(ROOT / "known_hosts"), "ubuntu@" + ip, command], data, live, 1500)
+                str(ROOT / "known_hosts"), "ubuntu@" + ip, command], data, live,
+               None if command.endswith("atlas.sip test") else 1500)
 
 
 def multipart(code, kv, secret):
