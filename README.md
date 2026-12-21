@@ -4,6 +4,8 @@ ATLAS es una infraestructura local para investigar oportunidades de negocio, cre
 
 ## Hablar con ATLAS y buscar empresas
 
+En Windows x64 puedes elegir **VOZ-ATLAS.cmd** para usar la voz española local DaveFX de Piper. Pide permiso para descargar los componentes en la carpeta del proyecto la primera vez. Pulsa **V** para oír una muestra y después **8** para conversar. [Configuración en casa](ARRANQUE.md)
+
 En Windows abre **ATLAS.cmd** con Python 3.11 o posterior. En otros sistemas usa `python -m atlas desk`. Elige **1** para comprobar la voz, **2** para actualizar Radar25, **9** para comprobar Ollama y **8** para conversar por turnos. Prueba «ATLAS, dame el resumen», «candidatos», «web», «pregunta» y «salir».
 
 [Guía de arranque, voz, búsqueda de webs y Notion](ARRANQUE.md) · [Módulo opcional Java y Spring Boot](radar25/)

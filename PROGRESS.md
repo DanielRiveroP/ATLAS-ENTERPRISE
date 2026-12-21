@@ -1,5 +1,10 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Segunda opción de voz
+
+- Se añadió el lanzador opcional para Windows x64 con [Piper 1.9.2](https://pypi.org/project/piper-tts/1.9.2/) y [DaveFX](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD). Usa CPU, síntesis en memoria y una pausa de 200 ms entre frases. La instalación requiere confirmación local.
+- 56 pruebas Python aprobadas. Se probó por teclado el informe breve y el seguimiento sobre página o promoción. Se simuló Piper y la reproducción en memoria. Pendientes la instalación en el equipo personal, la escucha real y la medición de latencia y consumo. La función de llamadas sigue pendiente.
+
 ## 21 de diciembre de 2026 · Radar25 y voz local
 
 - Incorporados el menú, el diálogo en español por turnos, la consulta de propuestas y la preparación de entrevistas con Ollama. El micrófono se activa bajo demanda. La conversación carece de permisos de escritura.

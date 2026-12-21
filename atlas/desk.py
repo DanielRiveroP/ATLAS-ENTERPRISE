@@ -88,7 +88,7 @@ def converse(assistant, audio, *, text=False, mute=False, hands_free=False):
             return
         reply = assistant.answer(line)
         print("ATLAS >", reply, flush=True)
-        if not mute:
+        if not mute and not paused(assistant.store):
             try:
                 audio.say(reply)
             except (RuntimeError, ValueError, OSError) as exc:
@@ -137,13 +137,19 @@ def desk(radar, assistant, audio):
         print("3   Consultar candidatos     4   Hablar con ATLAS")
         print("5   Chat por teclado         6   Comparar con Notion")
         print("7   Revisar altas en Notion  8   Conversación manos libres")
-        print("9   Comprobar IA local       0   Salir")
+        print("9   Comprobar IA local       V   Probar voz sin micrófono")
+        print("0   Salir")
         try:
             choice = input("Elige > ").strip()
             if choice == "0":
                 return
             if choice == "1":
                 show(audio.info())
+            elif choice.lower() == "v":
+                if paused(radar.store):
+                    print("Voz en pausa por gaming.")
+                else:
+                    audio.say("Buenas tardes. Soy Atlas. Cuando quieras, podemos revisar las oportunidades de hoy.")
             elif choice == "2":
                 port = os.environ.get("ATLAS_SEARX_PORT")
                 show(radar.refresh(port=int(port) if port else None))

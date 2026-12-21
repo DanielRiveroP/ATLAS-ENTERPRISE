@@ -218,3 +218,26 @@ class RadarTest(unittest.TestCase):
             converse(self.bot, audio, hands_free=True)
         self.assertEqual(audio.hear.call_count, 3)
         self.model.generate.assert_not_called()
+
+    def test_discreet_brief(self):
+        answer = self.bot.answer("Atlas, dame el informe breve")
+        self.assertIn("kayak", answer)
+        self.assertNotIn("Mar Azul", answer)
+        self.assertIn("reservar", self.bot.answer("La página"))
+        self.assertIn("vídeo", self.bot.answer("La promoción"))
+        self.model.generate.assert_not_called()
+
+    def test_piper_reuses_cpu_voice_and_plays_in_memory(self):
+        audio = Audio()
+        audio.piper_path = "test.onnx"
+        piper, sound = Mock(), Mock()
+        def generate(text, stream, syn_config):
+            stream.setparams((1, 2, 22050, 0, "NONE", ""))
+            stream.writeframes(bytes(64))
+        piper.PiperVoice.load.return_value.synthesize_wav.side_effect = generate
+        with patch.dict("sys.modules", {"piper_tts": piper, "winsound": sound}):
+            audio.say("Hola")
+            audio.say("Buenos días")
+        piper.PiperVoice.load.assert_called_once_with("test.onnx", use_cuda=False)
+        self.assertEqual(sound.PlaySound.call_count, 2)
+        self.assertTrue(sound.PlaySound.call_args.args[0].startswith(b"RIFF"))

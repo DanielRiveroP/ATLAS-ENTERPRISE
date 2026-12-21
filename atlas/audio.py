@@ -1,10 +1,14 @@
 """Local speech only. No shell interpolation, cloud recognizers or saved recordings."""
 import json
+from io import BytesIO
 import os
 from pathlib import Path
 import shutil
 import subprocess
 from time import monotonic
+import wave
+
+from .runtime import inference_slot
 
 # Windows PowerShell 5.1 ships with the desktop .NET runtime. The script is constant.
 # Utterances travel over stdin as data, never in the command line.
@@ -68,11 +72,22 @@ class Audio:
     def __init__(self):
         self.vosk_path = os.environ.get("ATLAS_VOSK_MODEL")
         self.model = None
+        self.piper_path = os.environ.get("ATLAS_PIPER_MODEL") if os.name == "nt" else None
+        self.speaker = None
 
     def info(self):
         from importlib.util import find_spec
-        state = (json.loads(windows("info")) if os.name == "nt"
-                 else {"tts": bool(shutil.which("espeak-ng")), "asr": False})
+        try:
+            state = (json.loads(windows("info")) if os.name == "nt"
+                     else {"tts": bool(shutil.which("espeak-ng")), "asr": False})
+        except (ValueError, RuntimeError, OSError):
+            if not self.piper_path:
+                raise
+            state = {"asr": False, "tts": False}
+        if self.piper_path:
+            state["tts"] = bool(find_spec("piper_tts") and Path(self.piper_path).is_file()
+                                and Path(self.piper_path + ".json").is_file())
+            state["speaker"] = "Piper / " + Path(self.piper_path).stem
         if self.vosk_path:
             state["asr"] = bool(find_spec("sounddevice") and find_spec("vosk") and
                                 Path(self.vosk_path, "am", "final.mdl").is_file())
@@ -80,7 +95,12 @@ class Audio:
         return state
 
     def say(self, text):
-        if os.name == "nt":
+        if self.piper_path:
+            import winsound
+            with inference_slot():
+                wav = self._synthesize(text[:1000])
+            winsound.PlaySound(wav, winsound.SND_MEMORY)
+        elif os.name == "nt":
             windows("say", text[:1000])
         else:
             try:
@@ -88,6 +108,19 @@ class Audio:
                                check=True, timeout=100)
             except subprocess.SubprocessError as exc:
                 raise RuntimeError("Falló la voz espeak-ng.") from exc
+
+    def _synthesize(self, text):
+        try:
+            from piper_tts import PiperVoice, SynthesisConfig
+            if self.speaker is None:
+                self.speaker = PiperVoice.load(self.piper_path, use_cuda=False)
+            settings = SynthesisConfig(length_scale=1.05, sentence_silence=0.20)
+            data = BytesIO()
+            with wave.open(data, "wb") as stream:
+                self.speaker.synthesize_wav(text, stream, syn_config=settings)
+            return data.getvalue()
+        except Exception as exc:
+            raise RuntimeError("Revisa Piper, el modelo .onnx y su .onnx.json. Puedes usar ATLAS.cmd.") from exc
 
     def hear(self):
         if self.vosk_path:
