@@ -132,6 +132,7 @@ TIMER = """[Unit]
 Description=Check for a new Radar25 batch
 [Timer]
 OnCalendar=*-*-* *:00/15:00
+AccuracySec=1s
 Persistent=false
 [Install]
 WantedBy=timers.target

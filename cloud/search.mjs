@@ -4,6 +4,7 @@ const presenceLabels={candidate:'Web candidata',social:'Solo redes encontradas',
 function presence(id,market,settings){
  const found=market.search?.rows?.[id],manual=settings[id]?.web;
  if(manual==='yes'||manual==='none')return manual;
+ if(found?.conflict)return 'review';
  if(market.sites[id]||found?.web||Object.hasOwn(DIRECTORY,id))return 'candidate';
  if(!found?.passes)return 'pending';
  if(found.passes<2)return 'review';
@@ -34,48 +35,100 @@ function resultFor(l,results){
  }
  return out;
 }
+function domainOf(link){
+ return new URL(link.url).hostname.replace(/^www\./,'');
+}
+function evidence(results,host){
+ const pages=new Map();
+ for(const item of results){
+  try{
+   const url=new URL(item.url);
+   if(url.protocol!=='https:'||url.port||url.username||url.password||url.href.length>500||
+      url.hostname.replace(/^www\./,'')!==host)continue;
+   const text=String(item.content||'').slice(0,2000);
+   if(!text.trim())continue;
+   const path=url.origin+url.pathname;
+   const {booking,prices,whatsapp}=inspect(text);
+   pages.set(path,{url:path,booking,prices,contact:whatsapp||/contact|teléfono|whatsapp|e-mail/i.test(text),
+    terms:/cancelaci[oó]n|cancellation|refund|reembolso/i.test(text)});
+  }catch{}
+ }
+ return [...pages.values()].slice(0,5);
+}
+async function lookup(env,query,host){
+ const res=await fetch('https://api.tavily.com/search',{method:'POST',redirect:'error',
+  headers:{Authorization:'Bearer '+env.TAVILY_KEY,'Content-Type':'application/json'},
+  signal:AbortSignal.timeout(10000),body:JSON.stringify({query,search_depth:'basic',auto_parameters:false,
+   ...(host?{include_domains:[host]}:{}),max_results:8,include_answer:false,include_raw_content:false})});
+ if(!res.ok)throw Error('HTTP '+res.status);
+ const data=await res.json();
+ if(!Array.isArray(data?.results))throw Error();
+ return data.results;
+}
 async function discover(env,leads,date){
  const prior=await env.RADAR.get('web-search','json')||{};
- const month=date.slice(0,7),state={month,used:prior.month===month?prior.used:0,rows:prior.rows||{},status:'disabled'};
+ const month=date.slice(0,7),state={month,used:prior.month===month?prior.used:0,rows:prior.rows||{},status:'disabled',
+  day:date,attempts:prior.day===date?prior.attempts:0};
  if(!env.TAVILY_KEY)return state;
  const now=Date.parse(date);
- const queue=[];
- for(const l of leads){
-  const r=state.rows[l.id]||{};
-  if(Date.parse(r.retry)>now)continue;
-  const stale=now-Date.parse(r.date)>=30*86400000;
-  if(!stale&&(r.web||r.passes>=2))continue;
-  queue.push({l,r,rank:stale?2:r.passes||0});
+ const queue=leads.filter(l=>{
+  const r=state.rows[l.id];
+  return r?.failed!==date&&(!r?.deep||now-Date.parse(r.date)>=28*86400000);
+ }).sort((a,b)=>(state.rows[a.id]?.date||'').localeCompare(state.rows[b.id]?.date||''));
+ const l=queue[0];
+ if(!l||state.attempts>=8||state.used+3>800){
+  state.status=!l?'done':state.attempts>=8?'daily':'budget';
+  return state;
  }
- queue.sort((a,b)=>a.rank-b.rank);
- const work=queue.slice(0,Math.max(0,Math.min(8,800-state.used)));
- if(!work.length){state.status=queue.length?'budget':'done';return state}
- state.used+=work.length;
+ state.used+=3;state.attempts++;
  state.status='running';
- // Reserve before sending requests. KV writes are spaced out by the serial calls and final delay.
  await env.RADAR.put('web-search',JSON.stringify(state));
  const start=Date.now();
- for(const {l,r,rank} of work){
-  const second=rank===1;
-  const query=second?l.name+' '+l.activities.join(' ')+' Tenerife reservas contacto':
-   '"'+l.name.replace(/"/g,'')+'" Tenerife sitio web oficial';
-  try{
-   const res=await fetch('https://api.tavily.com/search',{method:'POST',redirect:'error',
-    headers:{Authorization:'Bearer '+env.TAVILY_KEY,'Content-Type':'application/json'},
-    signal:AbortSignal.timeout(10000),body:JSON.stringify({query,search_depth:'basic',auto_parameters:false,
-     max_results:8,include_answer:false,include_raw_content:false})});
-   if(!res.ok){state.status='HTTP '+res.status;break}
-   const data=await res.json();
-   if(!Array.isArray(data?.results))throw Error();
-   const found=resultFor(l,data.results);
-   state.rows[l.id]={...(second?{social:r.social}:{}),...found,passes:second?2:1,date};
-  }catch{
-   state.rows[l.id]={...r,retry:new Date(now+86400000).toISOString().slice(0,10)};
-   state.status='retry';break;
-  }
+ const previous=state.rows[l.id]||{};
+ try{
+  const a=await lookup(env,'"'+l.name.replace(/"/g,'')+'" Tenerife sitio web oficial');
+  const b=await lookup(env,l.name+' '+l.activities.join(' ')+' Tenerife reservas contacto');
+  const matches=[resultFor(l,a),resultFor(l,b)];
+  const first=matches.find(m=>m.web)?.web;
+  const host=directory(env)[l.id]||(first&&domainOf(first));
+  const c=await lookup(env,host?'Tenerife reservar precios contacto política de cancelación':
+   l.name+' Tenerife tours booking official website Instagram',host);
+  matches.push(resultFor(l,c));
+  const links=matches.map(m=>m.web).filter(Boolean);
+  const web=links.find(w=>w.exact)||links[0];
+  const social=matches.find(m=>m.social)?.social;
+  const target=host||(web&&domainOf(web));
+  const pages=target?evidence([...c,...a,...b],target):[];
+  const domains=new Set(links.map(domainOf));
+  if(target)domains.add(target);
+  if(previous.web)domains.add(domainOf(previous.web));
+  const conflict=domains.size>1||!!(previous.web&&!web&&!host)||!(a.length+b.length+c.length);
+  state.rows[l.id]={web,social,passes:3,date,deep:true,pages,conflict,
+   domains:[...domains],matches:matches.slice(0,2).filter(m=>m.web&&domainOf(m.web)===target).length};
+ }catch(e){
+  state.rows[l.id]={...previous,failed:date};
+  state.status=/^HTTP \d+$/.test(e.message)?e.message:'retry';
  }
  const delay=1100-(Date.now()-start);
  if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
  await env.RADAR.put('web-search',JSON.stringify(state));
  return state;
+}
+function briefing(batch,settings,date){
+ if(!batch?.market||!batch.leads?.length)return {text:'Buenas tardes. Todavía no tengo datos del registro para el informe de hoy.'};
+ const {market,leads}=batch,search=market.search,rows=search?.rows||{};
+ const done=leads.filter(l=>rows[l.id]?.deep);
+ const today=done.filter(l=>rows[l.id].date===date);
+ const count=k=>today.filter(l=>presence(l.id,market,settings)===k).length;
+ const problems=leads.filter(l=>rows[l.id]?.failed===date).length;
+ const focus=today.filter(l=>['none','missing','social'].includes(presence(l.id,market,settings))&&
+  profitable({market:{params:inputs(l,market.sites[l.id],settings[l.id])}}))
+  .sort((a,b)=>(b.review?.score??-1)-(a.review?.score??-1))[0];
+ const status=batch.date!==date?'Últimos datos del '+batch.date+'. ':search?.status==='disabled'?'Falta activar el buscador. ':
+  search?.status==='budget'?'Cuota mensual reservada. ':'';
+ const summary=today.length?'Hoy revisé '+today.length+' empresas. '+count('candidate')+' con web candidata, '+count('social')+
+  ' solo con redes localizadas, '+count('missing')+' sin web localizada y '+count('review')+' con dudas de identidad. '+
+  (count('none')||count('yes')?'Confirmaste '+count('none')+' sin web y '+count('yes')+' con web. ':''):'Hoy aún no hay nuevas revisiones completas. ';
+ return {leadId:focus?.id,text:'Buenas tardes. '+status+summary+(problems?problems+' pendientes por errores. ':'')+
+  'Llevo '+done.length+' de '+leads.length+' fichas revisadas. '+(focus?'Revisaría '+focus.name.slice(0,55)+'. Pregúntame por su web o su competencia.':'¿Quieres repasar el radar?')};
 }

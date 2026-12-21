@@ -50,7 +50,7 @@ async function evaluate(env,leads,old,date,marketData){
  for(const l of leads){
   const prev=prior.get(l.id);
   const unchanged=prev?.refs&&fingerprint(l)===fingerprint(prev);
-  const same=unchanged&&l.market.presence===prev.market?.presence&&JSON.stringify([l.market.signals,l.market.params])===JSON.stringify([prev.market?.signals,prev.market?.params]);
+  const same=unchanged&&l.market.presence===prev.market?.presence&&l.market.audit?.date===prev.market?.audit?.date&&JSON.stringify([l.market.signals,l.market.params])===JSON.stringify([prev.market?.signals,prev.market?.params]);
   const expired=Date.parse(date)-Date.parse(prev?.review?.date)>=30*86400000;
   if(same&&prev.review&&!expired){l.review=prev.review;continue}
   const interest=prev?.market?.params?.interest!==l.market.params.interest&&l.market.params.interest==='requested';
@@ -160,6 +160,10 @@ async function reply(env,path,input){
  l.market.params=x;
  if(input.alert&&!profitable(l))return {ended:true};
  let text;
+ if(/^(informe de hoy|informe diario|informe de las cuatro|que has encontrado hoy)$/.test(s)){
+  const brief=briefing(batch,settings,new Date().toISOString().slice(0,10));
+  return {heard,text:brief.text,position,leadId:brief.leadId||l.id};
+ }
  if(/^(informe breve|dame el informe breve|siguiente|siguiente empresa)$/.test(s))
   text='Tengo una empresa de '+activity+' para revisar. ¿Qué prefieres explorar primero, la página o la promoción?';
  else if(/^(prioridad|evaluacion|por que me llamas|por que me has llamado|por que merece la pena|que prioridad tiene)$/.test(s))
@@ -187,10 +191,15 @@ async function reply(env,path,input){
    (next?' Puedes revisar '+next.name+' en Radar 25.':'');
  }
  else if(/^(web|la web|la pagina|la pagina web|como esta su web|analiza la web)$/.test(s)){
-  const w=detail.site?.signals;
+  const w=detail.site?.signals,a=l.market.audit;
   text=w?'En la portada candidata '+(w.booking?'hay señales de reserva':'no detecté un botón claro para reservar')+
    (w.prices?' y se ven precios.':' y no detecté precios.')+(w.tools.length?' Hay referencias a '+w.tools.join(', ')+'.':'')+' Confirma la web antes de proponer cambios.':
    presenceLabels[detail.presence]+'. '+(detail.found?.web?'Encontré una posible página en '+new URL(detail.found.web.url).hostname+'. ':'')+'Comprueba los datos antes de ofrecer una web.';
+  if(a?.conflict)text='La identidad de la web está pendiente. Comprueba los dominios en el panel antes de hacer una propuesta.';
+  else if(a?.pages){
+   const names={booking:'reservas',prices:'precios',contact:'contacto',terms:'cancelación'};
+   text+=' En '+a.pages+' extractos, indicios de '+(a.indications.map(k=>names[k]).join(', ')||'venta aún sin confirmar')+'.';
+  }
  }
  else if(s==='la promocion')text='Preguntaría qué fechas les cuesta llenar antes de preparar una campaña de '+activity+'.';
  else {
@@ -212,11 +221,15 @@ export default {
   const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
   if((path==='/'||path==='/radar')&&request.method==='GET')return new Response(path==='/'?page:panel,{headers:{...headers,'Content-Type':'text/html;charset=UTF-8',
    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"}});
-  if(request.method!=='POST'||!['/start','/turn','/pending','/market'].includes(path))return new Response(null,{status:404});
+  if(request.method!=='POST'||!['/start','/turn','/pending','/market','/brief'].includes(path))return new Response(null,{status:404});
   if(!/^[a-zA-Z0-9_-]{32,128}$/.test(env.ATLAS_KEY||'')||request.headers.get('Authorization')!=='Bearer '+env.ATLAS_KEY)
    return new Response(null,{status:403});
   if(Number(request.headers.get('Content-Length'))>720000)return new Response(null,{status:413});
   try{
+   if(path==='/brief'){
+    const batch=await env.RADAR.get('batch','json'),settings=await env.RADAR.get('assumptions','json')||{};
+    return Response.json(briefing(batch,settings,new Date().toISOString().slice(0,10)),{headers});
+   }
    if(path==='/market'){
     const body=await request.json();
     let b=await env.RADAR.get('batch','json');

@@ -1,5 +1,7 @@
 # ATLAS Enterprise
 
+**Informe diario a las 16:00 de Canarias** · Al activar el horario SIP se añade un intento diario independiente de los avisos urgentes. Di «informe de hoy» para consultarlo después. Radar25 investiga hasta ocho nombres al día con tres consultas por ficha.
+
 **Búsqueda de webs** · [Activar Tavily Free](CASA.md#buscar-las-webs-de-todo-el-registro) en el instalador. Filtra los casos sin dominio localizado y confirma con cada negocio antes de ofrecer una web.
 
 **Radar25 en la nube** · [Panel y simulador de rentabilidad](CASA.md#radar25). Entra en `/radar` o di «web», «competencia», «demanda» o «rentabilidad». Compara portadas candidatas por actividad y ajusta tus costes por proyecto.
