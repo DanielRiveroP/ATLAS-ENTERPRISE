@@ -1,5 +1,11 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Sesión de voz para iPhone
+
+- Implementados el servidor de acceso privado, el cliente para Safari, un aviso opcional de nuevas candidatas y la lectura del informe con ritmo ajustado. [Configuración y límites](LLAMADAS.md).
+- Pasaron 60 pruebas Python, incluidas las de HTTP local, control de sesión, límites y deduplicación de avisos. Se repitieron las cuatro pruebas del móvil tras incorporar el inicio de la actualización semanal. Pasó también `node tests/test_phone.cjs` con audio simulado para corte de reproducción y conservación del comienzo de la frase.
+- Pendientes instalación personal, Safari y micrófono reales, red privada, entrega en ntfy, percepción de voz y latencia. No se envió ningún aviso ni se instaló software. El prototipo necesita Safari en primer plano. La telefonía nativa y la aprobación móvil siguen pendientes.
+
 ## 21 de diciembre de 2026 · Segunda opción de voz
 
 - Se añadió el lanzador opcional para Windows x64 con [Piper 1.9.2](https://pypi.org/project/piper-tts/1.9.2/) y [DaveFX](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD). Usa CPU, síntesis en memoria y una pausa de 200 ms entre frases. La instalación requiere confirmación local.

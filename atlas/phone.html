@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ATLAS · Línea privada</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#edf5fb;background:radial-gradient(ellipse at 50% 20%,#123040,#070e17 62%);font:17px/1.5 system-ui;text-align:center;min-height:100svh}
+main{max-width:31rem;margin:auto;padding:7vh 22px 30px}
+header{letter-spacing:.42em;font-size:14px}small{color:#92afc1}
+#orb{width:128px;height:128px;margin:6vh auto 4vh;border:1px solid #60e7cf;border-radius:50%;box-shadow:0 0 0 10px #63e3d210,0 0 0 28px #63e3d208,inset 0 0 40px #56e9e84a;display:grid;place-items:center}
+#orb:before{content:"";width:64%;height:64%;background:radial-gradient(circle at 35% 35%,#e0fffa,#38cfc4 35%,#0d4b68 80%);border-radius:50%}
+.live #orb{animation:pulse 2s infinite alternate}@keyframes pulse{to{transform:scale(1.09)}}
+h1{font-size:22px;font-weight:500}#reply{min-height:90px}button{width:100%;padding:16px;border:0;border-radius:19px;margin:6px 0;font:600 17px system-ui;color:#05282d;background:#80e7d4}
+#end{background:#562630;color:#ffdddd}#cut{background:#203543;color:white}label{display:block;margin:16px}
+</style>
+<main><header>ATLAS</header><div id="orb"></div>
+<h1 id="state">Línea privada</h1><small id="heard"></small>
+<p id="reply">El micrófono solo se activa al responder. Mantén Safari en primer plano.</p>
+<button id="start">Responder</button><button id="cut" hidden>Interrumpir</button>
+<button id="end" hidden>Colgar</button>
+<label><input type="checkbox" id="auto" checked> Interrumpir con mi voz</label>
+<small>Usa auriculares para evitar el eco. El audio se procesa en tu PC.</small></main>
+<script>
+const el=id=>document.getElementById(id), state=t=>el('state').textContent=t;
+if(location.hash.length>1){
+ localStorage.setItem('atlas',location.hash.slice(1));history.replaceState(null,'','/');
+}
+const token=localStorage.getItem('atlas');
+let ctx,mic,node,player,session='',generation=0,controller,busy=false;
+let chunks=[],pre=[],speaking=false,quiet=0,loud=0;
+function reset(){chunks=[];pre=[];speaking=false;quiet=loud=0}
+function interrupt(){
+ generation++;controller?.abort();controller=null;
+ if(player){player.onended=null;player.stop();player=null}
+ busy=false;reset();state('Te escucho');
+}
+function stop(message='Llamada finalizada'){
+ const old=session;session='';interrupt();
+ if(old)fetch('/end',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Call':old},keepalive:true}).catch(()=>{});
+ node?.disconnect();node=null;mic?.getTracks().forEach(t=>t.stop());mic=null;
+ ctx?.close().catch(()=>{});ctx=null;document.body.classList.remove('live');
+ el('start').hidden=false;el('end').hidden=el('cut').hidden=true;
+ el('heard').textContent=el('reply').textContent='';state(message);
+}
+async function send(path,body){
+ const id=++generation;busy=true;state('Un momento…');
+ controller=new AbortController();
+ try{
+  const r=await fetch(path,{method:'POST',body,signal:controller.signal,
+    headers:{Authorization:'Bearer '+token,'X-Call':session}});
+  if(id!==generation)return;
+  if(!r.ok)return stop(r.status===403?'Escanea el QR actualizado':r.status===409?'Vuelve a responder':'Comprueba el PC y el modo gaming');
+  const data=await r.json();if(id!==generation)return;
+  if(data.ended)return stop();
+  if(!data.audio){busy=false;state('Te escucho');return}
+  el('heard').textContent=data.heard;el('reply').textContent=data.text;
+  const buffer=await ctx.decodeAudioData(Uint8Array.from(atob(data.audio),c=>c.charCodeAt(0)).buffer);
+  if(id!==generation)return;
+  player=ctx.createBufferSource();player.buffer=buffer;player.connect(ctx.destination);
+  player.onended=()=>{if(id===generation){player=null;busy=false;reset();state('Te escucho')}};
+  reset();player.start();state('Atlas habla');
+ }catch(e){if(id===generation)stop('Revisa la conexión privada')}
+}
+function capture(event){
+ if(!session||!ctx||(busy&&!player))return;
+ let f=event.inputBuffer.getChannelData(0),ms=1000*f.length/ctx.sampleRate;
+ let sum=0;for(let s of f)sum+=s*s;
+ let active=Math.sqrt(sum/f.length)>(player?.045:.018);
+ const pcm=new Int16Array(Math.round(ms*16));
+ for(let i=0;i<pcm.length;i++)pcm[i]=Math.round(32767*Math.min(1,Math.max(-1,f[Math.floor(i*f.length/pcm.length)])));
+ if(!speaking){
+  pre.push(pcm);if(pre.length>7)pre.shift();
+  loud=active?loud+ms:0;
+  if(loud<(player?165:85))return;
+  if(player){if(!el('auto').checked)return;const saved=pre;interrupt();pre=saved}
+  chunks=pre;pre=[];speaking=true;state('Te escucho…');
+ }else chunks.push(pcm);
+ quiet=active?0:quiet+ms;
+ const len=chunks.reduce((n,c)=>n+c.length,0);
+ if(quiet<760&&len<224000)return;
+ let buf=new Int16Array(len),i=0;for(let c of chunks){buf.set(c,i);i+=c.length}
+ reset();send('/turn',buf.buffer);
+}
+el('start').onclick=async()=>{
+ if(!token)return state('Escanea el QR del PC');
+ el('start').hidden=true;el('end').hidden=false;
+ const id=++generation;
+ try{
+  ctx=new AudioContext();await ctx.resume();
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}});
+  if(id!==generation){stream.getTracks().forEach(t=>t.stop());return}
+  mic=stream;session=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  node=ctx.createScriptProcessor(2048,1,1);node.onaudioprocess=capture;
+  ctx.createMediaStreamSource(stream).connect(node);node.connect(ctx.destination);
+  document.body.classList.add('live');el('cut').hidden=false;send('/start');
+ }catch(e){if(id===generation)stop('Comprueba HTTPS y el permiso del micrófono')}
+};
+el('cut').onclick=()=>{if(player)interrupt()};
+el('end').onclick=()=>stop();
+window.addEventListener('pagehide',()=>{if(ctx)stop()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ctx)stop()});
+</script></html>
