@@ -1,5 +1,12 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Asistente de instalación en Cloud Shell
+
+- Incorporado el generador `python deploy/build.py` para entregar ATLAS.pyz. [Guía](CASA.md). El asistente configura la infraestructura desde Oracle Cloud Shell y exige confirmación antes de la prueba de llamada y la activación del temporizador.
+- Límite configurable entre 0 y 6 intentos diarios por lotes nuevos, separados por una hora. Pruebas manuales independientes. Las instalaciones anteriores mantienen el límite de uno.
+- Comprobado el empaquetado con `--comprobar`. Pasaron las dos pruebas de Node y las 72 de Python tras repetir el conjunto por un timeout de 15 segundos en una prueba preexistente. Se simularon los proveedores para comprobar despliegue, reanudación, envío de credenciales por entrada estándar y reglas del horario.
+- Queda pendiente comprobar los proveedores reales, el registro de la centralita y la llamada de extremo a extremo. No se contrató, instaló, llamó ni desplegó durante estas pruebas.
+
 ## 21 de diciembre de 2026 · Piloto de telefonía
 
 - [Linphone y Asterisk](SIP.md) como ruta opcional a una única cuenta del propietario, con llamada manual, reserva diaria persistente y temporizador desactivado inicialmente. Se añadió la fecha de novedades a la API autenticada del Worker.

@@ -1,5 +1,7 @@
 # Llamada de ATLAS al iPhone bloqueado
 
+Estos pasos son la ruta manual con un intento automático diario predeterminado. Para una instalación nueva desde un único archivo y para ajustar el límite de llamadas sigue [CASA.md](CASA.md). Elige una de las dos rutas.
+
 **Piloto personal por Internet.** La parte de código está preparada. El registro con Linphone, la ruta de audio de la VM, el iPhone bloqueado y el coche requieren una prueba real. Empieza por el paso 1 antes de dedicar tiempo a la nube.
 
 ## 1. Comprobar el iPhone sin montar todavía la VM

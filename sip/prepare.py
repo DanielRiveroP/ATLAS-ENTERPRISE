@@ -99,6 +99,17 @@ Persistent=false
 WantedBy=timers.target
 """
 
+FIREWALL = """[Unit]
+Description=ATLAS SRTP on the dedicated instance
+After=network-online.target netfilter-persistent.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -ec '/usr/sbin/iptables -C INPUT -p udp --dport 10000:10009 -j ACCEPT || /usr/sbin/iptables -I INPUT 1 -p udp --dport 10000:10009 -j ACCEPT'
+RemainAfterExit=true
+[Install]
+WantedBy=multi-user.target
+"""
+
 
 def run(*args):
     subprocess.run(args, check=True)
@@ -125,17 +136,23 @@ def main():
     if any(Path(p).exists() for p in ("/etc/asterisk", "/opt/atlas", "/etc/atlas-sip.json",
                                       "/var/lib/atlas-sip", "/etc/systemd/system/atlas-sip.timer")):
         raise SystemExit("Se detectó una instalación. No se sobrescribirá. Revisa SIP.md.")
-    if input("Solo VM nueva. Instalar Asterisk y Piper sin activar llamadas. Escribe INSTALAR > ") != "INSTALAR":
-        return
-    config = validate({"host": input("URL de tu Worker > ").strip().removeprefix("https://").rstrip("/"),
-                       "key": getpass.getpass("ATLAS_KEY > ").strip(),
-                       "owner": input("Usuario Linphone del iPhone, sin dominio > ").strip(),
-                       "caller": input("Usuario Linphone de ATLAS, sin dominio > ").strip()})
-    secret = getpass.getpass("Contraseña SIP de ATLAS > ")
-    profile_text = profile(config["caller"], secret, input("IPv4 pública de la VM > ").strip())
+    if sys.argv[1:] == ["--stdin"]:
+        data = json.loads(sys.stdin.readline())
+        config = validate(data["config"])
+        secret, ip = data["password"], data["ip"]
+    else:
+        if input("Solo VM nueva. Instalar Asterisk y Piper sin activar llamadas. Escribe INSTALAR > ") != "INSTALAR":
+            return
+        config = validate({"host": input("URL de tu Worker > ").strip().removeprefix("https://").rstrip("/"),
+                           "key": getpass.getpass("ATLAS_KEY > ").strip(),
+                           "owner": input("Usuario Linphone del iPhone, sin dominio > ").strip(),
+                           "caller": input("Usuario Linphone de ATLAS, sin dominio > ").strip()})
+        secret = getpass.getpass("Contraseña SIP de ATLAS > ")
+        ip = input("IPv4 pública de la VM > ").strip()
+    profile_text = profile(config["caller"], secret, ip)
     os.umask(0o022)
     run("apt-get", "update")
-    run("apt-get", "install", "-y", "python3-venv", "ca-certificates", "asterisk", "asterisk-modules")
+    run("apt-get", "install", "-y", "python3-venv", "ca-certificates", "asterisk", "asterisk-modules", "iptables")
     run("systemctl", "stop", "asterisk")
     for module in ["app_audiosocket", "res_audiosocket", "res_srtp", "chan_pjsip", "pbx_spool"]:
         if not list(Path("/usr/lib").glob("**/asterisk/modules/" + module + ".so")):
@@ -143,6 +160,9 @@ def main():
     base = Path("/opt/atlas")
     base.mkdir()
     shutil.copytree(ROOT / "atlas", base / "atlas", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (base / "atlas").chmod(0o755)
+    for module in (base / "atlas").glob("*.py"):
+        module.chmod(0o644)
     for directory in ("/var/lib/atlas-sip", "/var/spool/asterisk/tmp", "/var/spool/asterisk/outgoing"):
         Path(directory).mkdir(exist_ok=True, mode=0o750)
         shutil.chown(directory, user="asterisk", group="asterisk")
@@ -159,7 +179,11 @@ def main():
          "noload=chan_unistim.so\nnoload=chan_mgcp.so\nnoload=chan_skinny.so\nnoload=chan_ooh323.so\n")
     save("/etc/systemd/system/atlas-sip.service", SERVICE)
     save("/etc/systemd/system/atlas-sip.timer", TIMER)
+    if sys.argv[1:] == ["--stdin"]:
+        save("/etc/systemd/system/atlas-rtp.service", FIREWALL)
     run("systemctl", "daemon-reload")
+    if sys.argv[1:] == ["--stdin"]:
+        run("systemctl", "enable", "--now", "atlas-rtp.service")
     run("python3", "-m", "venv", "/opt/atlas/venv")
     py = "/opt/atlas/venv/bin/python"
     run(py, "-m", "pip", "install", "--only-binary=:all:", "piper-tts==1.9.2")

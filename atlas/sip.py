@@ -40,6 +40,8 @@ def validate(config):
         raise ValueError("Usa el host workers.dev de tu despliegue.")
     if not re.fullmatch("[a-zA-Z0-9_-]{32,128}", config["key"]):
         raise ValueError("ATLAS_KEY inválida.")
+    if type(config.get("daily_limit", 1)) is not int or not 0 <= config.get("daily_limit", 1) <= 6:
+        raise ValueError("El límite diario debe estar entre 0 y 6.")
     return config
 
 
@@ -55,6 +57,23 @@ def reserve(folder, date):
         return True
     except FileExistsError:
         return False
+
+
+def slot(folder, now, batch, limit):
+    """Reserve at most one call per fresh batch. Keep old daily markers valid."""
+    day = now.date().isoformat()
+    if not due(now, batch.get("date"), None) or limit == 0:
+        return None
+    event = batch.get("event")
+    if event is not None and (type(event) is not int or not 0 < event < 10**14):
+        return None
+    marker = day if event is None else f"{day}-{event}"
+    attempts = list(folder.glob("attempt-" + day + "*"))
+    if len(attempts) >= limit or (folder / ("attempt-" + marker)).exists():
+        return None
+    if any(now.timestamp() - p.stat().st_mtime < 3600 for p in attempts):
+        return None
+    return marker
 
 
 def enqueue(owner, identifier, spool=SPOOL):
@@ -242,6 +261,8 @@ async def dial(config, voice, greeting, date=None):
             await asyncio.wait_for(finished.wait(), timeout=310)
         except TimeoutError:
             print("Sin conexión de audio o fin del tiempo máximo. No se repite.")
+            if not date:
+                raise SystemExit(2)
         finally:
             path.unlink(missing_ok=True)
 
@@ -253,10 +274,13 @@ def main():
     config = validate(json.loads(CONFIG.read_text()))
     now = datetime.now(ZoneInfo("Atlantic/Canary"))
     today = now.date().isoformat()
+    marker = None
     if action == "poll":
-        if not due(now, today, None) or (STATE / ("attempt-" + today)).exists():
+        limit = config.get("daily_limit", 1)
+        if not limit or not due(now, today, None):
             return
-        if not due(now, post(config, "pending", {}).get("date"), None):
+        marker = slot(STATE, now, post(config, "pending", {}), limit)
+        if not marker:
             return
     elif action == "check":
         if "date" not in post(config, "pending", {}):
@@ -270,7 +294,7 @@ def main():
     if action == "check":
         print("Worker y síntesis correctos. No se ha realizado una llamada.")
         return
-    asyncio.run(dial(config, voice, greeting, today if action == "poll" else None))
+    asyncio.run(dial(config, voice, greeting, marker))
 
 
 if __name__ == "__main__":
