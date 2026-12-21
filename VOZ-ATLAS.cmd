@@ -2,6 +2,7 @@
 setlocal
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
+set "ATLAS_CINEMA=1"
 set "VENV=data\voz-env"
 set "VPY=%VENV%\Scripts\python.exe"
 set "ATLAS_PIPER_MODEL=%CD%\data\voices\es_ES-davefx-medium.onnx"
@@ -14,8 +15,8 @@ if not errorlevel 1 goto start
 echo Solo para tu PC personal. Prepara Piper 1.9.2 y la voz de Espana DaveFX
 echo desde PyPI y Hugging Face dentro de data. Requiere Internet la primera vez.
 choice /C SN /N /M "Descargar e instalar en un entorno local de este proyecto? [S/N] "
-if errorlevel 2 exit /b 0
-if not errorlevel 1 exit /b 0
+if errorlevel 2 exit /b 1
+if not errorlevel 1 exit /b 1
 if exist "%VPY%" goto packages
 python -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>nul
 if errorlevel 1 (
@@ -30,6 +31,7 @@ if errorlevel 1 goto fail
 "%VPY%" -m piper_tts.download_voices --download-dir data\voices es_ES-davefx-medium
 if errorlevel 1 goto fail
 :start
+if /I "%~1"=="phone" exit /b 0
 "%VPY%" -m atlas desk
 if errorlevel 1 goto fail
 exit /b 0

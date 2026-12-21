@@ -74,6 +74,7 @@ class Audio:
         self.model = None
         self.piper_path = os.environ.get("ATLAS_PIPER_MODEL") if os.name == "nt" else None
         self.speaker = None
+        self.cinema = os.environ.get("ATLAS_CINEMA") == "1"
 
     def info(self):
         from importlib.util import find_spec
@@ -114,7 +115,9 @@ class Audio:
             from piper_tts import PiperVoice, SynthesisConfig
             if self.speaker is None:
                 self.speaker = PiperVoice.load(self.piper_path, use_cuda=False)
-            settings = SynthesisConfig(length_scale=1.05, sentence_silence=0.20)
+            settings = (SynthesisConfig(length_scale=1.10, sentence_silence=0.32,
+                                        noise_scale=0.47, noise_w_scale=0.30)
+                        if self.cinema else SynthesisConfig(length_scale=1.05, sentence_silence=0.20))
             data = BytesIO()
             with wave.open(data, "wb") as stream:
                 self.speaker.synthesize_wav(text, stream, syn_config=settings)

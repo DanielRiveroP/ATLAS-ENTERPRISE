@@ -9,6 +9,7 @@ from uuid import UUID
 
 from .assistant import Assistant, paused, question
 from .audio import Audio
+from .intent import control
 from .radar import Radar, TYPES, key
 from .radar_crm import destination, notion, sync, reconcile
 from .runtime import inference_slot
@@ -84,8 +85,10 @@ def converse(assistant, audio, *, text=False, mute=False, hands_free=False):
                 sleep(0.25)
             continue
         silent_turns = 0
-        if key(line).removeprefix("atlas ") in {"salir", "terminar", "adios", "hasta luego", "parar"}:
+        if control(line) == "end":
             return
+        if control(line) == "pause":
+            continue
         reply = assistant.answer(line)
         print("ATLAS >", reply, flush=True)
         if not mute and not paused(assistant.store):

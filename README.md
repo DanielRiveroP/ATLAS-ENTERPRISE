@@ -4,6 +4,8 @@ ATLAS es una infraestructura local para investigar oportunidades de negocio, cre
 
 ## Hablar con ATLAS y buscar empresas
 
+**iPhone con el PC apagado** · [Despliegue en Workers Free](NUBE.md). Safari permite interrumpir por voz o botón. «Para» silencia la respuesta y «cuelga» finaliza la sesión. También puedes usar [el modo local con Piper](LLAMADAS.md). El aviso opcional invita a abrir la sesión en Safari.
+
 En Windows x64 puedes elegir **VOZ-ATLAS.cmd** para usar la voz española local DaveFX de Piper. Pide permiso para descargar los componentes en la carpeta del proyecto la primera vez. Pulsa **V** para oír una muestra y después **8** para conversar. [Configuración en casa](ARRANQUE.md)
 
 En Windows abre **ATLAS.cmd** con Python 3.11 o posterior. En otros sistemas usa `python -m atlas desk`. Elige **1** para comprobar la voz, **2** para actualizar Radar25, **9** para comprobar Ollama y **8** para conversar por turnos. Prueba «ATLAS, dame el resumen», «candidatos», «web», «pregunta» y «salir».
