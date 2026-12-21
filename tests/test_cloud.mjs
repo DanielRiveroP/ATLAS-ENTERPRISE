@@ -24,7 +24,10 @@ new Function(html.split("<script>")[1].split("</script>")[0]);
 const first=await (await req("start")).json();
 assert.ok(first.text.includes("kayak"));
 assert.ok(!first.text.includes("Marca"));
+assert.equal((await (await req("pending")).json()).date,null);
+assert.equal((await req("pending","bad")).status,403);
 await worker.scheduled({},env);await worker.scheduled({},env);
+assert.equal((await (await req("pending")).json()).date,new Date().toISOString().slice(0,10));
 assert.equal(notices,1);
 for(const [phrase,decision] of [["Atlas, para",false],["Parar",false],["Oye, espera un momento",false],
  ["cuelga",true],["vamos a terminar la llamada",true],["no cuelgues",undefined],["para qué sirve",undefined]]){

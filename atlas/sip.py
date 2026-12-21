@@ -1,0 +1,277 @@
+"""Outbound, owner-only SIP pilot. Ubuntu 24.04 / Python 3.12 / Asterisk 20."""
+import argparse
+import asyncio
+import base64
+from collections import deque
+from datetime import datetime
+import http.client
+from io import BytesIO
+import json
+import math
+import os
+from pathlib import Path
+import re
+import struct
+import tempfile
+import time
+from uuid import uuid4
+import wave
+from zoneinfo import ZoneInfo
+
+from .audio import Audio
+
+SPOOL = Path("/var/spool/asterisk")
+STATE = Path("/var/lib/atlas-sip")
+CONFIG = Path("/etc/atlas-sip.json")
+PORT = 19092
+SILENCE = bytes(320)
+
+
+def user(name):
+    if not re.fullmatch(r"[a-z][a-z0-9._-]{2,62}", name):
+        raise ValueError("Nombre Linphone inválido. Usa el identificador de usuario sin dominio.")
+    return name
+
+
+def validate(config):
+    if user(config["owner"]) == user(config["caller"]):
+        raise ValueError("Las dos cuentas deben ser distintas.")
+    if not re.fullmatch(r"[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev", config["host"]):
+        raise ValueError("Usa el host workers.dev de tu despliegue.")
+    if not re.fullmatch("[a-zA-Z0-9_-]{32,128}", config["key"]):
+        raise ValueError("ATLAS_KEY inválida.")
+    return config
+
+
+def due(now, event, last):
+    today = now.date().isoformat()
+    return 10 <= now.hour < 20 and event == today and last != today
+
+
+def reserve(folder, date):
+    try:
+        with (folder / ("attempt-" + date)).open("x") as f:
+            f.write("reserved\n")
+        return True
+    except FileExistsError:
+        return False
+
+
+def enqueue(owner, identifier, spool=SPOOL):
+    # No CallerID, SIP URI, port, or application comes from the model or the Worker.
+    body = (f"Channel: PJSIP/atlas/sip:{user(owner)}@sip.linphone.org\n"
+            "CallerID: ATLAS\nMaxRetries: 0\nWaitTime: 32\nApplication: AudioSocket\n"
+            f"Data: {identifier},127.0.0.1:{PORT}\n")
+    with tempfile.NamedTemporaryFile(mode="w", dir=spool / "tmp", delete=False) as f:
+        f.write(body)
+    dest = spool / "outgoing" / f"atlas-{identifier}.call"
+    os.replace(f.name, dest)
+    return dest
+
+
+def post(config, route, payload):
+    conn = http.client.HTTPSConnection(config["host"], timeout=22)
+    try:
+        conn.request("POST", "/" + route, json.dumps(payload).encode(),
+                     {"Authorization": "Bearer " + config["key"], "Content-Type": "application/json"})
+        with conn.getresponse() as r:
+            if r.status != 200:
+                raise RuntimeError(f"Worker HTTP {r.status}")
+            data = json.loads(r.read(16384))
+            if not isinstance(data, dict):
+                raise ValueError("Respuesta inválida")
+            return data
+    finally:
+        conn.close()
+
+
+def pcm_wav(pcm):
+    out = BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(pcm)
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
+class Voice:
+    def __init__(self, config):
+        self.config = config
+        self.position = 0
+        self.history = []
+        self.audio = Audio()
+        self.audio.piper_path = "/opt/atlas/voice/es_ES-davefx-medium.onnx"
+        self.audio.cinema = True
+
+    def turn(self, pcm=None):
+        data = post(self.config, "start" if pcm is None else "turn",
+                    {"position": self.position, "history": self.history,
+                     "pcm": "" if pcm is None else pcm_wav(pcm)})
+        if data.get("ended"):
+            return None
+        text = data.get("text", "")[:440]
+        if not text:
+            return b""
+        self.position = data.get("position", 0)
+        self.history = (self.history + [[data.get("heard", ""), text]])[-3:]
+        import audioop  # VM only. Ubuntu 24.04 uses CPython 3.12.
+        with wave.open(BytesIO(self.audio._synthesize(text)), "rb") as w:
+            if (w.getnchannels(), w.getsampwidth()) != (1, 2):
+                raise ValueError("Se necesita PCM mono de 16 bits.")
+            return audioop.ratecv(w.readframes(w.getnframes()), 2, 1, w.getframerate(), 8000, None)[0]
+
+
+class Detector:
+    def __init__(self):
+        self.pre = deque(maxlen=12)
+        self.frames = []
+        self.loud = self.quiet = 0
+
+    def feed(self, frame, playing):
+        samples = struct.unpack("<160h", frame)
+        active = math.sqrt(sum(x*x for x in samples)/160) > (1450 if playing else 620)
+        if not self.frames:
+            self.pre.append(frame)
+            self.loud = self.loud + 1 if active else 0
+            if self.loud < (8 if playing else 4):
+                return False, None
+            self.frames = list(self.pre)
+            self.pre.clear()
+        else:
+            self.frames.append(frame)
+        self.quiet = 0 if active else self.quiet + 1
+        if self.quiet < 36 and len(self.frames) < 700:
+            return True, None
+        pcm = b"".join(self.frames)
+        self.__init__()
+        return True, pcm
+
+
+async def packet(reader):
+    kind, length = struct.unpack("!BH", await reader.readexactly(3))
+    if length > 4096:
+        raise ValueError("Trama de audio inválida.")
+    return kind, await reader.readexactly(length)
+
+
+async def bridge(reader, writer, voice, greeting):
+    detector, buffer, output = Detector(), bytearray(), bytearray(greeting)
+    running = True
+    pending = None
+    last = time.monotonic()
+
+    async def stream():
+        nonlocal running, pending, last
+        while running:
+            if pending and pending.done():
+                reply = pending.result()
+                pending = None
+                if reply is None:
+                    running = False
+                    return
+                output.extend(reply)
+                last = time.monotonic()
+            if time.monotonic() - last > 55:
+                running = False
+                return
+            frame = bytes(output[:320]).ljust(320, b"\0")
+            del output[:320]
+            writer.write(b"\x10\x01\x40" + frame)
+            await writer.drain()
+            await asyncio.sleep(.02)
+
+    async def listen():
+        nonlocal pending, last
+        while running:
+            kind, data = await packet(reader)
+            if kind in (0, 255):
+                return
+            if kind != 16 or pending:
+                continue
+            buffer.extend(data)
+            while len(buffer) >= 320:
+                cut, pcm = detector.feed(buffer[:320], bool(output))
+                del buffer[:320]
+                if cut:
+                    output.clear()
+                    last = time.monotonic()
+                if pcm:
+                    pending = asyncio.create_task(asyncio.to_thread(voice.turn, pcm))
+                    buffer.clear()
+                    break
+
+    tasks = [asyncio.create_task(stream()), asyncio.create_task(listen())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED, timeout=300)
+        for t in done:
+            t.result()
+    finally:
+        if pending:
+            tasks.append(pending)
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def dial(config, voice, greeting, date=None):
+    identifier = uuid4()
+    accepted, finished = asyncio.Event(), asyncio.Event()
+
+    async def connect(reader, writer):
+        active = False
+        try:
+            kind, incoming = await asyncio.wait_for(packet(reader), 3)
+            if accepted.is_set() or kind != 1 or incoming != identifier.bytes:
+                return
+            active = True
+            accepted.set()
+            await bridge(reader, writer, voice, greeting)
+        except (OSError, EOFError, ValueError, RuntimeError, http.client.HTTPException):
+            print("Audio finalizado o no disponible.")
+        finally:
+            writer.close()
+            if active:
+                finished.set()
+
+    async with await asyncio.start_server(connect, "127.0.0.1", PORT):
+        if date and not reserve(STATE, date):
+            return
+        path = enqueue(config["owner"], identifier)
+        try:
+            await asyncio.wait_for(accepted.wait(), timeout=42)
+            print("Canal de audio conectado.", flush=True)
+            await asyncio.wait_for(finished.wait(), timeout=310)
+        except TimeoutError:
+            print("Sin conexión de audio o fin del tiempo máximo. No se repite.")
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["check", "test", "poll"])
+    action = parser.parse_args().action
+    config = validate(json.loads(CONFIG.read_text()))
+    now = datetime.now(ZoneInfo("Atlantic/Canary"))
+    today = now.date().isoformat()
+    if action == "poll":
+        if not due(now, today, None) or (STATE / ("attempt-" + today)).exists():
+            return
+        if not due(now, post(config, "pending", {}).get("date"), None):
+            return
+    elif action == "check":
+        if "date" not in post(config, "pending", {}):
+            raise RuntimeError("Actualiza el Worker de ATLAS antes de probar.")
+    if action == "test" and input("Llamar a tu cuenta " + config["owner"] + ". Escribe LLAMAR > ") != "LLAMAR":
+        return
+    voice = Voice(config)
+    greeting = voice.turn()
+    if not greeting:
+        raise RuntimeError("Sin locución inicial. No se marca.")
+    if action == "check":
+        print("Worker y síntesis correctos. No se ha realizado una llamada.")
+        return
+    asyncio.run(dial(config, voice, greeting, today if action == "poll" else None))
+
+
+if __name__ == "__main__":
+    main()
