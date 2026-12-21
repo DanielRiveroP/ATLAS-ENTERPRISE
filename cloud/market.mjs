@@ -142,7 +142,8 @@ async function market(env,leads,old,date,scheduled){
  // Two homepages per cycle. Do not fetch any redirect or execute site scripts.
  await Promise.all(todo.sort((a,b)=>(sites[a]?.date||'').localeCompare(sites[b]?.date||'')).slice(0,2)
   .map(async id=>{sites[id]=await checkSite(hosts[id],date)}));
- return {tourism,ineAttempt,sites};
+ const search=scheduled?await discover(env,leads,date):prior.search||null;
+ return {tourism,ineAttempt,sites,search};
 }
 function competition(leads,sites){
  const stats={};
@@ -173,19 +174,21 @@ function validateInputs(x){
  if(typeof x?.product!=='string'||typeof x.interest!=='string'||!Object.hasOwn(PRODUCTS,x.product)||!Object.hasOwn(INTEREST,x.interest))throw Error('Campos');
  economics(x);
  const {product,price,hours,direct,rate,sales,close,interest}=x;
- return {product,price,hours,direct,rate,sales,close,interest};
+ const web=x.web??'auto';
+ if(!['auto','yes','none'].includes(web))throw Error('Web');
+ return {product,price,hours,direct,rate,sales,close,interest,web};
 }
 function attach(leads,context,settings){
  const stats=competition(leads,context.sites);
  for(const l of leads){
   const site=context.sites[l.id], params=inputs(l,site,settings[l.id]);
   const peers=rivals(l,stats,site);
-  l.market={peers,params,custom:!!settings[l.id],signals:site?.signals||null};
+  l.market={peers,params,custom:!!settings[l.id],signals:site?.signals||null,presence:presence(l.id,context,settings)};
  }
 }
 function facts(l,tourism){
  const m=l.market,x=m.params,c=economics(x);
- return {portada:m.signals,otras_marcas:m.peers,viajeros_hotel_isla:tourism?{mes:tourism.period,variacion_pct:tourism.yoy}:null,
+ return {presencia:presenceLabels[m.presence],portada:m.signals,otras_marcas:m.peers,viajeros_hotel_isla:tourism?{mes:tourism.period,variacion_pct:tourism.yoy}:null,
   interes_declarado:INTEREST[x.interest],propuesta:PRODUCTS[x.product].title,escenario_eur_si_vendo:c.won,
   cierre_equilibrio_pct:c.breakRate,valor_esperado_supuestos:c.expected};
 }
@@ -206,7 +209,10 @@ function contrast(site,peers){
 function report(batch,l,settings){
  const site=batch.market?.sites?.[l.id]||null,others=batch.leads.filter(i=>i.id!==l.id&&i.activities.some(a=>l.activities.includes(a)));
  const x=inputs(l,site,settings[l.id]);
+ const search=batch.market.search;
  return {name:l.name,id:l.id,review:l.review||null,site,activities:l.activities,peers:l.market.peers,
+  presence:presence(l.id,batch.market,settings),presenceLabels,found:search?.rows?.[l.id]||null,
+  progress:{used:search?.used||0,status:search?.status||'pending',searched:batch.leads.filter(i=>search?.rows?.[i.id]?.passes).length},
   others:others.map(i=>({name:i.name,id:i.id,site:batch.market.sites[i.id]||null})).sort((a,b)=>Number(!!b.site?.signals)-Number(!!a.site?.signals)).slice(0,5),
   contrast:contrast(site,l.market.peers),
   tourism:batch.market.tourism,source:INE,registry,date:batch.date,alternatives:TOOLS,products:PRODUCTS,

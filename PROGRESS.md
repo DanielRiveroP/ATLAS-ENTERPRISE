@@ -1,5 +1,10 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Búsqueda web por nombre comercial
+
+- Búsqueda básica opcional de Tavily para todo el registro, contraste de casos sin dominio, filtros de prospección y confirmación personal. Resultados externos separados de la lectura directa de portadas.
+- Node con proveedor simulado recorrió 219 nombres en 55 ciclos y comprobó errores, renovación del presupuesto y clasificación. Falta probar con clave real y medir cobertura.
+
 ## 21 de diciembre de 2026 · Radar25 y rentabilidad
 
 - Worker con portadas candidatas, comparación por actividad, contexto mensual del INE y simulación económica por empresa. Panel privado y cuatro consultas de voz. Opciones 5 y 6 en el asistente de casa.
