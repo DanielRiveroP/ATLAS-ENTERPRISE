@@ -18,11 +18,15 @@ strong{font-size:25px;display:block;color:#ffcf87}#status{position:sticky;top:0;
 <p>El instalador muestra la clave en la opción 5. Úsala solo en un dispositivo privado.</p><button>Entrar</button></form>
 <p id="status" role="status"></p>
 <main hidden id="app">
+<p id="coverage"></p>
+<label>Filtrar por presencia digital<select id="filter"></select></label>
 <label>Empresa · prioridad de investigación sobre 100<select id="pick"></select></label>
+<section><h2 id="presence"></h2><p id="results"></p><small>Los resultados del buscador son pistas. Antes de ofrecer una web, pregunta si ya tienen una o si trabajan solo con redes.</small></section>
 <h1 id="name"></h1><p id="reason"></p>
 <section><h2>¿Qué te quedaría por proyecto?</h2>
 <p id="origin"></p>
 <form id="calc">
+<label>Confirmación personal<select id="web"><option value="auto">Usar indicios de ATLAS</option><option value="none">He confirmado que no tiene web</option><option value="yes">He confirmado que tiene web</option></select></label>
 <div class="grid"><label>Servicio<select id="product"></select></label>
 <label>Interés declarado<select id="interest"><option value="unknown">Sin validar</option><option value="interview">Entrevista realizada</option><option value="requested">Pidió presupuesto</option><option value="declined">Rechazo</option></select></label></div>
 <div class="grid" id="numbers"></div>
@@ -57,7 +61,7 @@ function link(id,title,url){
  const a=document.createElement('a');Object.assign(a,{textContent:title,href:url,target:'_blank',rel:'noopener noreferrer'});$(id).append(a);
 }
 function values(){
- const x={product:$('product').value,interest:$('interest').value};
+ const x={product:$('product').value,interest:$('interest').value,web:$('web').value};
  for(const k in fields)x[k]=k==='close'&&!$(k).value?null:$(k).valueAsNumber;
  return x;
 }
@@ -72,7 +76,22 @@ function update(){
 function render(d){
  $('login').hidden=true;$('app').hidden=$('out').hidden=false;
  const options=(id,rows,v)=>{$(id).replaceChildren(...rows.map(([k,t])=>new Option(t,k)));$(id).value=v};
- options('pick',d.list.sort((a,b)=>(b[2]??-1)-(a[2]??-1)).map(([k,t,s])=>[k,(s??'…')+' · '+t]),d.id);
+ const f=$('filter').value;
+ const labels=d.presenceLabels;
+ const counts=Object.entries(labels).map(([k,t])=>[k,t+' · '+d.list.filter(r=>r[3]===k).length]);
+ options('filter',[['','Todas · '+d.list.length],...counts],f===d.presence?f:'');
+ options('pick',d.list.filter(r=>!$('filter').value||r[3]===$('filter').value).sort((a,b)=>(b[2]??-1)-(a[2]??-1)).map(([k,t,s])=>[k,(s??'…')+' · '+t]),d.id);
+ $('web').value=d.x.web||'auto';
+ const p=d.progress;
+ put('coverage',p.searched+' de '+d.list.length+' con búsqueda · '+p.used+'/800 consultas reservadas este mes · '+({pending:'Esperando al primer ciclo',disabled:'Falta clave de Tavily',running:'En curso',budget:'Cupo mensual alcanzado',retry:'Reintento pendiente',done:'Sin búsquedas pendientes'}[p.status]||p.status));
+ put('presence',labels[d.presence]);
+ const r=d.found;
+ put('results',r?.passes?'Tavily · '+r.date+' · '+r.passes+' consulta(s). ':'');
+ if(r?.web){
+  link('results',new URL(r.web.url).hostname,r.web.url);
+  $('results').append(' Indicios en el extracto · '+([r.web.booking?'reservas':'',r.web.prices?'precios':''].filter(Boolean).join(', ')||'ninguno')+'. ');
+ }
+ if(r?.social)link('results','Posible perfil social',r.social.url);
  put('name',d.name);put('reason',d.activities.join(' / ')+' · '+(d.review?'Hipótesis de IA del '+d.review.date+' · '+d.review.reason:'Evaluación de IA pendiente'));
  put('origin',d.custom?'Tus supuestos guardados. La IA los revisará en un próximo ciclo.':'Ejemplo editable. Ajusta horas y precio antes de decidir.');
  options('product',Object.entries(d.products).map(([k,v])=>[k,v.title]),d.x.product);
@@ -111,6 +130,10 @@ async function load(id,save){
 }
 $('out').onclick=()=>{localStorage.removeItem('atlas');location.reload()};
 $('login').onsubmit=e=>{e.preventDefault();token=$('key').value.trim();$('key').value='';load()};
+$('filter').onchange=e=>{
+ const first=data.list.find(r=>!e.target.value||r[3]===e.target.value);
+ if(first)load(first[0]);else{e.target.value='';render(data);put('status','No hay empresas en esa categoría.')}
+};
 $('pick').onchange=e=>load(e.target.value);
 $('product').onchange=e=>{for(const k of ['price','hours','direct'])$(k).value=data.products[e.target.value][k];update()};
 $('calc').oninput=()=>{put('status','Cambios sin guardar');update()};

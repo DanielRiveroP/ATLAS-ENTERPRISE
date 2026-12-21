@@ -218,12 +218,14 @@ def ssh(ip, command, data=None, live=False):
                None if command.endswith("atlas.sip test") else 1500)
 
 
-def multipart(code, kv, secret):
+def multipart(code, kv, secret, tavily=""):
     boundary = "atlas" + secrets.token_hex(18)
     meta = {"main_module": "atlas.mjs", "compatibility_date": "2025-08-01",
             "bindings": [{"name": "RADAR", "type": "kv_namespace", "namespace_id": kv},
                          {"name": "AI", "type": "ai"},
                          {"name": "ATLAS_KEY", "type": "secret_text", "text": secret}]}
+    if tavily:
+        meta["bindings"].append({"name": "TAVILY_KEY", "type": "secret_text", "text": tavily})
     first = ("--" + boundary + '\r\nContent-Disposition: form-data; name="metadata"\r\n'
              "Content-Type: application/json\r\n\r\n" + json.dumps(meta) +
              "\r\n--" + boundary + '\r\nContent-Disposition: form-data; name="atlas.mjs"; filename="atlas.mjs"'
@@ -262,7 +264,7 @@ class Cloudflare:
             state["kv"] = self.api("POST", "/storage/kv/namespaces", {"title": name})["id"]
             save(state)
         path = "/workers/scripts/" + name
-        mime, body = multipart(asset("worker.mjs"), state["kv"], state["secret"])
+        mime, body = multipart(asset("worker.mjs"), state["kv"], state["secret"], getattr(self, "tavily", ""))
         self.api("PUT", path, body, mime)
         self.api("POST", path + "/subdomain", {"enabled": True})
         self.api("PUT", path + "/schedules", [{"cron": "0 9-19 * * *"}])
@@ -294,6 +296,14 @@ def describe(limit):
     return "pausa de avisos" if not limit else "hasta " + str(limit) + " avisos al día"
 
 
+def search_key():
+    print("Búsqueda automática de webs con Tavily Free. Envía nombres comerciales públicos y actividades.")
+    print("Usa una cuenta gratuita sin pago por uso. Intro desactiva la búsqueda, incluso al actualizar.")
+    value = getpass.getpass("Clave API de Tavily (opcional) > ").strip()
+    require(not value or re.fullmatch(r"tvly-[A-Za-z0-9_-]{10,240}", value), "Revisa la clave de Tavily.")
+    return value
+
+
 def manage(ip, state):
     print("Worker:", "https://" + state["host"])
     print("El iPhone debe tener activa la cuenta Linphone", state["owner"])
@@ -311,6 +321,7 @@ def manage(ip, state):
             domain = cf.check()
             require(domain and state["name"] + "." + domain.get("subdomain", "") + ".workers.dev" == state["host"]
                     and state.get("kv"), "Comprueba la cuenta, el dominio y KV.")
+            cf.tavily = search_key()
             cf.deploy(state, domain)
             print("Worker actualizado. Usa 5 para entrar en Radar25.")
             continue
@@ -370,6 +381,7 @@ def main():
             require(state.get("account", account) == account, "Usa la misma cuenta Cloudflare.")
             cf = Cloudflare(account, getpass.getpass("Token API de Cloudflare > ").strip())
             domain = cf.check()
+            cf.tavily = search_key()
             state["account"] = account
         for role, name in (("owner", "iPhone"), ("caller", "ATLAS")):
             state[role] = input("Usuario Linphone de " + name + " sin @sip.linphone.org > ").strip()

@@ -1,5 +1,7 @@
 # ATLAS Enterprise
 
+**Búsqueda de webs** · [Activar Tavily Free](CASA.md#buscar-las-webs-de-todo-el-registro) en el instalador. Filtra los casos sin dominio localizado y confirma con cada negocio antes de ofrecer una web.
+
 **Radar25 en la nube** · [Panel y simulador de rentabilidad](CASA.md#radar25). Entra en `/radar` o di «web», «competencia», «demanda» o «rentabilidad». Compara portadas candidatas por actividad y ajusta tus costes por proyecto.
 
 **Instalación asistida desde el navegador** · [Guía de ATLAS.pyz](CASA.md). Sube un solo archivo a Oracle Cloud Shell y ejecuta `python3 ATLAS.pyz`. Puedes llamar a ATLAS por Linphone a cualquier hora y elegir avisos por relevancia sin cupo diario, con una hora de pausa entre intentos. Requiere cuentas de Oracle, Cloudflare y Linphone.

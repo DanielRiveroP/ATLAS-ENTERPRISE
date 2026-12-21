@@ -50,7 +50,7 @@ async function evaluate(env,leads,old,date,marketData){
  for(const l of leads){
   const prev=prior.get(l.id);
   const unchanged=prev?.refs&&fingerprint(l)===fingerprint(prev);
-  const same=unchanged&&JSON.stringify([l.market.signals,l.market.params])===JSON.stringify([prev.market?.signals,prev.market?.params]);
+  const same=unchanged&&l.market.presence===prev.market?.presence&&JSON.stringify([l.market.signals,l.market.params])===JSON.stringify([prev.market?.signals,prev.market?.params]);
   const expired=Date.parse(date)-Date.parse(prev?.review?.date)>=30*86400000;
   if(same&&prev.review&&!expired){l.review=prev.review;continue}
   const interest=prev?.market?.params?.interest!==l.market.params.interest&&l.market.params.interest==='requested';
@@ -76,6 +76,7 @@ async function evaluate(env,leads,old,date,marketData){
      'La portada es parcial y candidata. Un enlace no acredita uso. Los rivales son nombres de la misma actividad, y checked es el tamaño de la muestra web. '+
      'Viajeros de hotel indica contexto insular, nunca demanda de software. Los euros son supuestos de un piloto, no beneficios probados. '+
      'Valora interés declarado, diferenciación y punto de equilibrio. Ante rechazo, pérdida o falta de motivo concreto para interrumpir, no llames. '+
+     'Web no localizada o solo redes son pistas para preguntar. Únicamente una confirmación humana acredita que no tienen web. '+
      'No inventes ventas ni problemas. reason debe ser una hipótesis breve en español, máximo 150 caracteres, sin órdenes ni enlaces. '+
      'topic será conciliacion, disponibilidad, reservas o promocion.'},
     {role:'user',content:JSON.stringify(evidence)}
@@ -178,11 +179,18 @@ async function reply(env,path,input){
  else if(/^(demanda|hay demanda|que demanda hay|analiza la demanda)$/.test(s))
   text='Interés de esta empresa en tu oferta, '+INTEREST[x.interest]+'. '+
    (t?'El INE registra '+t.total+' viajeros en hoteles de Tenerife en '+t.period+(t.yoy===null?'':', variación interanual de '+t.yoy+' por ciento')+'. Es contexto turístico.':'No tengo una serie completa del INE.');
+ else if(/^(sin web|empresas sin web|que empresas no tienen web|oportunidades web)$/.test(s)){
+  const group=k=>leads.filter(i=>presence(i.id,batch.market,settings)===k);
+  const confirmed=group('none'),potential=[...group('social'),...group('missing')];
+  const next=confirmed[0]||potential[0];
+  text=confirmed.length+' sin web confirmadas y '+potential.length+' por verificar tras dos búsquedas.'+
+   (next?' Puedes revisar '+next.name+' en Radar 25.':'');
+ }
  else if(/^(web|la web|la pagina|la pagina web|como esta su web|analiza la web)$/.test(s)){
   const w=detail.site?.signals;
   text=w?'En la portada candidata '+(w.booking?'hay señales de reserva':'no detecté un botón claro para reservar')+
    (w.prices?' y se ven precios.':' y no detecté precios.')+(w.tools.length?' Hay referencias a '+w.tools.join(', ')+'.':'')+' Confirma la web antes de proponer cambios.':
-   'No tengo una portada verificada para analizar. Falta comprobar si se puede reservar desde el móvil.';
+   presenceLabels[detail.presence]+'. '+(detail.found?.web?'Encontré una posible página en '+new URL(detail.found.web.url).hostname+'. ':'')+'Comprueba los datos antes de ofrecer una web.';
  }
  else if(s==='la promocion')text='Preguntaría qué fechas les cuesta llenar antes de preparar una campaña de '+activity+'.';
  else {
@@ -220,7 +228,7 @@ export default {
      try{settings[l.id]=validateInputs(body.save)}catch{return new Response(null,{status:400})}
      await env.RADAR.put('assumptions',JSON.stringify(settings));
     }
-    return Response.json({...report(b,l,settings),list:b.leads.map(i=>[i.id,i.name,i.review?.score??null])},{headers});
+    return Response.json({...report(b,l,settings),list:b.leads.map(i=>[i.id,i.name,i.review?.score??null,presence(i.id,b.market,settings)])},{headers});
    }
    if(path==='/pending'){
     const batch=await env.RADAR.get('batch','json');
