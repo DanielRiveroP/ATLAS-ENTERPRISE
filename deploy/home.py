@@ -299,7 +299,21 @@ def manage(ip, state):
     print("El iPhone debe tener activa la cuenta Linphone", state["owner"])
     cli = "cd /opt/atlas && sudo -n -u asterisk ./venv/bin/python -m atlas.sip "
     while True:
-        action = input("\n1 Probar llamada   2 Activar o ajustar   3 Pausar   4 Comprobar   0 Salir > ").strip()
+        action = input("\n1 Probar llamada   2 Activar o ajustar   3 Pausar   4 Comprobar   5 Radar25   6 Actualizar Worker   0 Salir > ").strip()
+        if action == "5":
+            print("Panel privado en https://" + state["host"] + "/radar")
+            if input("¿Estás en privado y quieres mostrar la clave de acceso en esta terminal? [s/N] ").lower() == "s":
+                print(state["secret"])
+            continue
+        if action == "6":
+            confirm("Reemplazar el Worker y su horario conservando KV y clave. Se perderán ajustes manuales como TOPIC o ATLAS_SITES.")
+            cf = Cloudflare(state["account"], getpass.getpass("Token API de Cloudflare > ").strip())
+            domain = cf.check()
+            require(domain and state["name"] + "." + domain.get("subdomain", "") + ".workers.dev" == state["host"]
+                    and state.get("kv"), "Comprueba la cuenta, el dominio y KV.")
+            cf.deploy(state, domain)
+            print("Worker actualizado. Usa 5 para entrar en Radar25.")
+            continue
         if action in ("", "0"):
             return
         if action == "3":
@@ -335,7 +349,7 @@ def manage(ip, state):
 
 def main():
     if "--comprobar" in sys.argv:
-        require(asset("payload.tar.gz") and b"/pending" in asset("worker.mjs"), "Paquete incompleto.")
+        require(asset("payload.tar.gz") and all(p in asset("worker.mjs") for p in (b"/pending", b"/market", b"/radar")), "Paquete incompleto.")
         print("Paquete ATLAS correcto. Prueba local sin red ni instalación.")
         return
     tenant = os.environ.get("OCI_TENANCY", "")

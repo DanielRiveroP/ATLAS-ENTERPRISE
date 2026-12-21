@@ -14,7 +14,7 @@ function review(params){
   reason:'Tal vez necesiten revisar los pasos de reserva.'}))}};
 }
 let csv="actividad_id;actividad_tipo;actividad_nombre_comercial;direccion_isla_nombre;latitud\n1;Kayak;Marca;Tenerife;0";
-const env={ATLAS_KEY:key,TOPIC:"b".repeat(40),RADAR:{get:async()=>data,put:async(k,v)=>data=JSON.parse(v)},
+const env={ATLAS_KEY:key,TOPIC:"b".repeat(40),RADAR:{get:async k=>k==='batch'?structuredClone(data):null,put:async(k,v)=>data=JSON.parse(v)},
  AI:{run:async (model,p)=>p.response_format?review(p):model.includes("whisper")?{text:speech}:{response}}};
 globalThis.fetch=async (url,options)=>{
  if(url.includes('ntfy.sh')){

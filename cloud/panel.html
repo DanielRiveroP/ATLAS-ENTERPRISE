@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar25 · ATLAS</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px 16px 70px;background:#091622;color:#edf5fc;font:16px/1.5 system-ui}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{margin-bottom:26px;letter-spacing:2px;color:#7ce6ce}a{color:#7ce6ce;margin-right:12px}
+section{padding:20px;border-radius:16px;background:#112437;border:1px solid #264056;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px}
+h1,h2,p{margin:8px 0}h1{font-size:clamp(24px,5vw,36px)}h2{font-size:20px}
+label,small,p{color:#b6cadd}label,small{font-size:14px;display:block}
+input,select,button{padding:11px 12px;font:inherit;font-size:16px;border:1px solid #35526a;background:#091622;color:inherit;border-radius:9px}
+input,select{width:100%;margin-top:5px;color:#fff}button{background:#80edd1;color:#082321;cursor:pointer;font-weight:650}button:disabled{opacity:.55}
+strong{font-size:25px;display:block;color:#ffcf87}#status{position:sticky;top:0;background:#091622;color:#ffcf87;z-index:2}
+</style>
+<header><b>ATLAS / RADAR25</b><a href="/">Voz</a><button id="out" hidden>Salir</button></header>
+<form id="login"><label>Clave privada de ATLAS<input id="key" type="password" required autocomplete="off"></label>
+<p>El instalador muestra la clave en la opción 5. Úsala solo en un dispositivo privado.</p><button>Entrar</button></form>
+<p id="status" role="status"></p>
+<main hidden id="app">
+<label>Empresa · prioridad de investigación sobre 100<select id="pick"></select></label>
+<h1 id="name"></h1><p id="reason"></p>
+<section><h2>¿Qué te quedaría por proyecto?</h2>
+<p id="origin"></p>
+<form id="calc">
+<div class="grid"><label>Servicio<select id="product"></select></label>
+<label>Interés declarado<select id="interest"><option value="unknown">Sin validar</option><option value="interview">Entrevista realizada</option><option value="requested">Pidió presupuesto</option><option value="declined">Rechazo</option></select></label></div>
+<div class="grid" id="numbers"></div>
+<hr style="border:1px solid #284353;margin:22px 0">
+<div class="grid"><div>Si vendes<strong id="won"></strong></div><div>Por intento, en promedio<strong id="expected"></strong></div><div>Cierre de equilibrio<strong id="threshold"></strong></div></div>
+<p id="costs"></p><p id="whatif"></p>
+<small>Antes de impuestos y costes fijos. Cada intento consume tiempo comercial. Solo los proyectos vendidos requieren entrega. Los porcentajes son escenarios, no predicciones.</small>
+<p><button id="save">Guardar para esta empresa</button></p></form></section>
+<section><h2>Portada candidata</h2><div id="site"></div>
+<p id="contrast"></p>
+<small>Confirma que el dominio pertenece a la empresa. Un indicio no demuestra uso y una ausencia puede deberse a contenido dinámico.</small></section>
+<section><h2>Competencia en Tenerife</h2><div id="peers"></div><p id="others"></p>
+<small>Otros nombres comerciales del registro por actividad. Pueden coincidir en varias categorías. La muestra web incluye solo portadas leídas.</small>
+<p id="tools">Alternativas de software para contrastar · </p></section>
+<section><h2>Demanda turística</h2><p id="tourism"></p>
+<small>Los viajeros alojados en hoteles son contexto de la isla. Para validar la demanda de tu servicio, registra el interés de cada empresa.</small><p id="sources"></p></section>
+</main>
+<script>
+// ECONOMICS
+const $=id=>document.getElementById(id),put=(id,v)=>$(id).textContent=v;
+const euro=v=>v===null?'Sin estimar':v.toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+const fields={price:'Precio sin impuestos (€)',hours:'Horas de entrega',direct:'Otros costes directos (€)',rate:'Coste de tu hora (€)',sales:'Horas por intento',close:'Cierre estimado (%) · opcional'};
+for(const [id,title] of Object.entries(fields)){
+ const label=document.createElement('label'),n=document.createElement('input');
+ label.textContent=title;
+ Object.assign(n,{id,type:'number',step:'0.01',min:'0',max:id==='close'?'100':'100000',required:id!=='close'});
+ label.append(n);$('numbers').append(label);
+}
+let data,token=localStorage.getItem('atlas');
+function link(id,title,url){
+ if(!url.startsWith('https://'))return;
+ const a=document.createElement('a');Object.assign(a,{textContent:title,href:url,target:'_blank',rel:'noopener noreferrer'});$(id).append(a);
+}
+function values(){
+ const x={product:$('product').value,interest:$('interest').value};
+ for(const k in fields)x[k]=k==='close'&&!$(k).value?null:$(k).valueAsNumber;
+ return x;
+}
+function update(){
+ if(!$('calc').checkValidity()){for(const k of ['won','expected','threshold','costs','whatif'])put(k,'—');return}
+ const c=economics(values());
+ put('won',euro(c.won));put('expected',euro(c.expected));
+ put('threshold',c.breakRate===null||c.breakRate>100?'Sin margen':c.breakRate+' %');
+ put('costs','Captación por intento '+euro(c.acquisition)+' · Entrega '+euro(c.delivery)+' · Precio mínimo si vendes '+euro(c.breakPrice));
+ put('whatif','Valor por intento según cierre · '+c.scenarios.map(s=>s.p+' % → '+euro(s.value)).join('  /  '));
+}
+function render(d){
+ $('login').hidden=true;$('app').hidden=$('out').hidden=false;
+ const options=(id,rows,v)=>{$(id).replaceChildren(...rows.map(([k,t])=>new Option(t,k)));$(id).value=v};
+ options('pick',d.list.sort((a,b)=>(b[2]??-1)-(a[2]??-1)).map(([k,t,s])=>[k,(s??'…')+' · '+t]),d.id);
+ put('name',d.name);put('reason',d.activities.join(' / ')+' · '+(d.review?'Hipótesis de IA del '+d.review.date+' · '+d.review.reason:'Evaluación de IA pendiente'));
+ put('origin',d.custom?'Tus supuestos guardados. La IA los revisará en un próximo ciclo.':'Ejemplo editable. Ajusta horas y precio antes de decidir.');
+ options('product',Object.entries(d.products).map(([k,v])=>[k,v.title]),d.x.product);
+ for(const k of [...Object.keys(fields),'interest'])$(k).value=d.x[k]??'';
+ update();
+ const w=d.site,s=w?.signals;
+ put('site',w?'':'Sin lectura disponible. ');
+ if(w){
+  link('site',new URL(w.url).hostname,w.url);
+  $('site').append(w.date+' · '+w.status+(w.partial?' parcialmente':''));
+  if(s){
+   const flags=['reservas','precios','WhatsApp','idiomas'].filter((_,i)=>[s.booking,s.prices,s.whatsapp,s.languages][i]);
+   const p=document.createElement('p');p.textContent='Indicios detectados · '+([...flags,...s.tools].join(', ')||'ninguno');$('site').append(p);
+  }
+ }
+ put('contrast',d.contrast);
+ put('peers','');
+ for(const r of d.peers){
+  const p=document.createElement('p');p.textContent=r.activity+' · '+r.others+' nombres más. '+(r.checked?'De '+r.checked+' portadas, '+r.booking+' mencionan reservas y '+r.prices+' muestran precios.':'Sin muestra web.');$('peers').append(p);
+ }
+ put('others','');for(const o of d.others){const b=document.createElement('button');b.textContent=o.name;b.onclick=()=>load(o.id);$('others').append(b,' ')}
+ put('tools','Alternativas de software · ');for(const [title,url] of Object.entries(d.alternatives))link('tools',title,url);
+ const t=d.tourism;
+ put('tourism',t?t.period+' · '+t.total.toLocaleString('es-ES')+' viajeros'+(t.yoy===null?'':', '+t.yoy+' % interanual')+'. Consulta del '+t.checked+'.':'Serie del INE pendiente.');
+ put('sources','');link('sources','INE · datos',d.source);link('sources','Registro · '+d.date,d.registry);
+}
+async function load(id,save){
+ put('status','Consultando…');$('app').inert=true;
+ try{
+  const r=await fetch('/market',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({id,save})});
+  if(r.status===403){localStorage.removeItem('atlas');$('login').hidden=false;$('app').hidden=true;throw Error('Revisa la clave')}
+  if(!r.ok)throw Error('No se pudo completar la consulta. Revisa los datos o vuelve a intentarlo.');
+  data=await r.json();render(data);localStorage.setItem('atlas',token);put('status',save?'Supuestos guardados.':'');
+  if(!save)window.scrollTo(0,0);
+ }catch(e){if(data)$('pick').value=data.id;put('status',e.message)}finally{$('app').inert=false}
+}
+$('out').onclick=()=>{localStorage.removeItem('atlas');location.reload()};
+$('login').onsubmit=e=>{e.preventDefault();token=$('key').value.trim();$('key').value='';load()};
+$('pick').onchange=e=>load(e.target.value);
+$('product').onchange=e=>{for(const k of ['price','hours','direct'])$(k).value=data.products[e.target.value][k];update()};
+$('calc').oninput=()=>{put('status','Cambios sin guardar');update()};
+$('calc').onsubmit=e=>{e.preventDefault();load(data.id,values())};
+if(token)load();
+</script></html>

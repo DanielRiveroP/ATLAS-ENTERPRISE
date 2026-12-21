@@ -1,5 +1,7 @@
 # ATLAS Enterprise
 
+**Radar25 en la nube** · [Panel y simulador de rentabilidad](CASA.md#radar25). Entra en `/radar` o di «web», «competencia», «demanda» o «rentabilidad». Compara portadas candidatas por actividad y ajusta tus costes por proyecto.
+
 **Instalación asistida desde el navegador** · [Guía de ATLAS.pyz](CASA.md). Sube un solo archivo a Oracle Cloud Shell y ejecuta `python3 ATLAS.pyz`. Puedes llamar a ATLAS por Linphone a cualquier hora y elegir avisos por relevancia sin cupo diario, con una hora de pausa entre intentos. Requiere cuentas de Oracle, Cloudflare y Linphone.
 
 **Llamada al iPhone bloqueado** · [Instalación manual con Linphone, Asterisk y Oracle Cloud](SIP.md). Permite preparar una llamada saliente a una única cuenta SIP personal. La activación automática es opcional. Pendiente de prueba de extremo a extremo con proveedor, VM y teléfono reales.

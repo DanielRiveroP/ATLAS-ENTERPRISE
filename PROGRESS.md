@@ -1,5 +1,10 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Radar25 y rentabilidad
+
+- Worker con portadas candidatas, comparación por actividad, contexto mensual del INE y simulación económica por empresa. Panel privado y cuatro consultas de voz. Opciones 5 y 6 en el asistente de casa.
+- Comprobaciones locales con datos públicos y pruebas con servicios simulados. Falta validar en cuentas reales los límites de ejecución del Worker y las llamadas.
+
 ## 21 de diciembre de 2026 · Conversación continua y evaluación comercial
 
 - Eliminados los cortes por duración del puente SIP, la espera de la llamada, el servicio y el comando de prueba. Tras 180 segundos de silencio se pregunta si el interlocutor sigue presente y se esperan otros 60 segundos. El contexto de la nube conserva hasta ocho turnos recientes.
