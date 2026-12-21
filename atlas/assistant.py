@@ -37,7 +37,7 @@ class Assistant:
         self.store = radar.store
         self.gateway = gateway
         self.history = []
-        self.position = 0
+        self.position = None
 
     def answer(self, text):
         text = compact(text, 800)
@@ -46,11 +46,12 @@ class Assistant:
             return "Te escucho. Puedes pedirme el resumen, los candidatos o una propuesta."
         if intent in {"olvida la conversacion", "reinicia la conversacion"}:
             self.history.clear()
-            self.position = 0
+            self.position = None
             return "He limpiado el contexto de la conversación actual."
         leads = self.radar.leads()
         pending = DiscoveryStore(self.store).pending()
-        if intent in {"resumen", "buenos dias", "informe", "dame el resumen", "que tenemos para hoy"}:
+        if intent in {"resumen", "buenos dias", "informe", "dame el resumen", "que tenemos para hoy",
+                      "cuantos candidatos tenemos", "cuantos clientes potenciales hay"}:
             return (f"Hay {len(leads)} nombres en Radar, {sum(bool(l['sites']) for l in leads)} con posibles webs "
                     f"y {len(pending)} propuestas por revisar. "
                     + ("El modo gaming está activo." if paused(self.store) else "Puedes decir siguiente empresa."))
@@ -62,9 +63,10 @@ class Assistant:
             if not leads:
                 return "El radar está vacío. Ejecuta la actualización del registro desde el menú."
             if intent in {"siguiente", "siguiente empresa"}:
-                self.position = (self.position + 1) % len(leads)
+                self.position = 0 if self.position is None else (self.position + 1) % len(leads)
             elif intent in {"clientes", "empresas", "primera empresa", "candidatos"}:
                 self.position = 0
+            self.position = self.position or 0
             lead = leads[self.position % len(leads)]
             if intent in {"web", "que web tiene"}:
                 return ("Página candidata, pendiente de verificar. " + lead["sites"][0]["url"]
@@ -81,7 +83,7 @@ class Assistant:
                     "También puedo conversar con el modelo local. No puedo escribir en el CRM por voz.")
         if paused(self.store):
             return "Inferencia pausada por el modo gaming. Puedes consultar el resumen."
-        lead = leads[self.position % len(leads)] if leads else None
+        lead = leads[(self.position or 0) % len(leads)] if leads else None
         context = {
             "empresa": {k: lead[k] for k in ("name", "types")} if lead else None,
             "propuestas": [compact(p.title, 100) for p in pending[:3]],

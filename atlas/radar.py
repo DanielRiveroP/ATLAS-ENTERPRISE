@@ -15,9 +15,8 @@ from .store import encode
 
 REGISTRY = "https://datos.canarias.es/catalogos/general/dataset/46d17de9-4644-4e3f-bc07-aadfca2a2758/resource/b56bdbed-8ce8-419d-ad78-78230cf20f65/download/actividades-de-turismo-activo-inscritas-en-el-registro-general-turistico.csv"
 ORIGIN = "https://datos.canarias.es/catalogos/general/dataset/actividades-de-turismo-activo-inscritas-en-el-registro-general-turistico-de-canarias/resource/b56bdbed-8ce8-419d-ad78-78230cf20f65"
-QUERY = ('[out:json][timeout:25];nwr(27.99,-16.94,28.61,-16.1)'
-         '["name"~"div|buce|quad|kayak|snork|parap|para(glid|fly)|aventura|adventure|tenerife|surf|tour|ocean|marin|sub",i]'
-         '[~"^(contact:)?website$"~"^https?://"];out tags;')
+QUERY = ('[out:json][timeout:35];(nwr["name"]["website"](27.99,-16.94,28.61,-16.1);'
+         'nwr["name"]["contact:website"](27.99,-16.94,28.61,-16.1););out tags;')
 OSM = "https://overpass-api.de/api/interpreter?" + urlencode({"data": QUERY})
 TYPES = "Kayak,Buceo,Parapente,Rutas En Quads,Snorkel"
 AGENT = "ATLAS-Enterprise/0.4 (https://github.com/DanielRiveroP/ATLAS-ENTERPRISE)"
@@ -50,7 +49,7 @@ def website(url):
 def fetch(url, limit=12_000_000):
     parts = urlsplit(url)
     if url in (REGISTRY, OSM):
-        conn = HTTPSConnection(parts.hostname, timeout=35)
+        conn = HTTPSConnection(parts.hostname, timeout=45)
     elif parts.scheme == "http" and parts.hostname == "127.0.0.1" and parts.path == "/search":
         conn = HTTPConnection("127.0.0.1", parts.port, timeout=15)
     else:
@@ -106,6 +105,8 @@ def map_sites(data):
         raise ValueError("Respuesta incompleta de OpenStreetMap")
     sites = {}
     for item in doc["elements"]:
+        if not isinstance(item, dict) or not isinstance(item.get("tags", {}), dict):
+            continue
         tags = item.get("tags", {})
         link = website(tags.get("website") or tags.get("contact:website"))
         name = key(tags.get("name", ""))
@@ -125,6 +126,8 @@ def search_local(company, port):
         raise ValueError("Activa el formato JSON de SearXNG")
     hits = []
     for item in data["results"][:12]:
+        if not isinstance(item, dict):
+            continue
         link = website(item.get("url"))
         if not link:
             continue
@@ -175,11 +178,29 @@ class Radar:
                 if old["refs"] == item["refs"]:
                     item["sites"] = old["sites"]
         if web:
+            local = self.store.path.with_name("radar-sites.local.json")
+            for item in entries.values():
+                item["sites"] = [s for s in item["sites"] if s["source"] != local.name]
+            if local.is_file():
+                try:
+                    sites = json.loads(local.read_text(encoding="utf-8-sig"))
+                    if not isinstance(sites, dict):
+                        raise ValueError("Se esperaba un objeto JSON de nombre a URL")
+                    for name, value in sites.items():
+                        k, link = key(name), website(value)
+                        if k in entries and link:
+                            entries[k]["sites"].insert(0, {
+                                "url": link, "source": local.name, "checked": int(local.stat().st_mtime),
+                                "match": "nombre coincidente en lista local, por verificar"})
+                except (ValueError, OSError) as err:
+                    issues.append("Lista local no disponible. " + compact(err))
             try:
                 index, stamp = self.index()
                 for k, item in entries.items():
                     matches = [dict(hit, checked=stamp) for hit in index.get(k, [])[:3]]
-                    item["sites"] = matches + [s for s in item["sites"] if "SearXNG" in s["source"]]
+                    hits = [s for s in item["sites"] if s["source"] == local.name] + matches
+                    hits.extend(s for s in item["sites"] if s["source"].startswith("SearXNG"))
+                    item["sites"] = list({hit["url"]: hit for hit in hits}.values())
             except (OSError, ValueError, RuntimeError, TypeError, KeyError) as err:
                 issues.append("OpenStreetMap no disponible. " + compact(err))
         checked = {}
@@ -209,4 +230,7 @@ class Radar:
     def leads(self):
         rows = self.store.queries("SELECT * FROM radar_leads WHERE active=1")
         items = [dict(json.loads(row["entry"]), key=row["key"], remote=row["remote"]) for row in rows]
+        for item in items:
+            query = '"' + item["name"] + '" Tenerife ' + item["types"][0]
+            item["manual_search"] = "https://duckduckgo.com/?" + urlencode({"q": query})
         return sorted(items, key=lambda i: (-bool(i["sites"]), -len(i["types"]), i["key"]))

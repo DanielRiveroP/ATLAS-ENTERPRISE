@@ -18,10 +18,12 @@ def destination():
         raise ValueError("Configura ATLAS_NOTION_SOURCE con el ID de la fuente Companies.") from exc
 
 
-def notion(path, payload):
-    token = os.environ.get("NOTION_TOKEN", "").strip()
+def notion(path, payload, *, token=None):
+    token = (token or os.environ.get("NOTION_TOKEN", "")).strip()
     if not token:
         raise ValueError("Falta NOTION_TOKEN en esta sesión.")
+    if not token.isascii() or not token.isprintable():
+        raise ValueError("El formato del token no es válido.")
     for attempt in range(4):
         sleep(0.45)
         conn = HTTPSConnection("api.notion.com", timeout=30)

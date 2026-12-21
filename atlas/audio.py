@@ -30,9 +30,14 @@ if ($inputData.mode -eq 'hear') {
 } else {
     $speaker = [System.Speech.Synthesis.SpeechSynthesizer]::new()
     try {
-        $voice = $speaker.GetInstalledVoices() |
-          Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'es' } |
-          Select-Object -First 1
+        $voice = $null
+        try {
+            $voice = $speaker.GetInstalledVoices() |
+              Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq 'es' } |
+              Select-Object -First 1
+        } catch {
+            if ($inputData.mode -ne 'info') { throw }
+        }
         if ($inputData.mode -eq 'info') {
             [Console]::Write((@{tts = [bool]$voice; asr = [bool]$rec} | ConvertTo-Json -Compress))
         } else {
@@ -50,6 +55,7 @@ def windows(mode, text=""):
     try:
         p = subprocess.run([str(exe), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", PS],
                            input=json.dumps({"mode": mode, "text": text}).encode(),
+                           env={k: v for k, v in os.environ.items() if k.upper() != "NOTION_TOKEN"},
                            capture_output=True, timeout=100 if mode == "say" else 30)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Tiempo de voz agotado. Prueba una frase más breve.") from exc

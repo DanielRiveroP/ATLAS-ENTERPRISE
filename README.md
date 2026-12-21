@@ -2,6 +2,12 @@
 
 ATLAS es una infraestructura local para investigar oportunidades de negocio, crear prototipos, preparar su promoción y medir resultados bajo el control del propietario. El núcleo registra trabajos y ATLAS Research convierte señales verificables de fuentes públicas en propuestas que el propietario puede revisar. [Hoja de ruta](ROADMAP.md) · [Progreso comprobado](PROGRESS.md)
 
+## Hablar con ATLAS y buscar empresas
+
+En Windows abre **ATLAS.cmd** con Python 3.11 o posterior. En otros sistemas usa `python -m atlas desk`. Elige **1** para comprobar la voz, **2** para actualizar Radar25, **9** para comprobar Ollama y **8** para conversar por turnos. Prueba «ATLAS, dame el resumen», «candidatos», «web», «pregunta» y «salir».
+
+[Guía de arranque, voz, búsqueda de webs y Notion](ARRANQUE.md) · [Módulo opcional Java y Spring Boot](radar25/)
+
 ## Comprobar el núcleo
 
 Requiere CPython 3.11 o posterior con SQLite 3.37 o posterior y Git para el control de versiones. Desde la raíz del repositorio:
@@ -176,4 +182,4 @@ python -m atlas benchmark --trials 3 --output data/benchmark-4060ti.json
 
 En `desktop8`, esos son los tres modelos predeterminados del benchmark. En el resto de perfiles se mide el modelo de investigación, y puedes repetir `--model` para elegir otros modelos ya instalados. Usa el mismo contexto al comparar equipos y anota qué más estaba ejecutándose. El informe guarda latencia, tiempo de carga, tokens por segundo, VRAM pico muestreada y RAM disponible mínima del sistema. La prueba de investigación usa evidencias sintéticas y comprueba referencias y campos. Revisa manualmente si la hipótesis se desprende de las evidencias. La prueba de programación evalúa cinco casos de una función aritmética mediante su árbol sintáctico, sin ejecutar código generado. Si faltan recursos, el informe registra el bloqueo sin producir una medición de inferencia.
 
-La voz, el móvil, la creación de prototipos, la publicación y la medición se incorporan según la [hoja de ruta](ROADMAP.md).
+La voz local por turnos es el primer paso de la fase 3. El canal móvil, la creación de prototipos, la publicación y la medición siguen en la [hoja de ruta](ROADMAP.md).

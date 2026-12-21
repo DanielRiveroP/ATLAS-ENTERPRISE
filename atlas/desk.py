@@ -1,13 +1,16 @@
 """Terminal and spoken entry points. External writes stay in the local owner CLI."""
+from getpass import getpass
 import json
 import os
 from pathlib import Path
 from time import sleep, time
+import sys
+from uuid import UUID
 
 from .assistant import Assistant, paused, question
 from .audio import Audio
 from .radar import Radar, TYPES, key
-from .radar_crm import sync, reconcile
+from .radar_crm import destination, notion, sync, reconcile
 from .runtime import inference_slot
 
 
@@ -48,6 +51,7 @@ def converse(assistant, audio, *, text=False, mute=False, hands_free=False):
     print("ATLAS · Resumen / candidatos / siguiente empresa / web / pregunta / propuestas / salir")
     if hands_free and not text:
         print("Escucha por turnos activa. Di salir o pulsa Ctrl+C para terminar. No se guarda audio.")
+    silent_turns = 0
     while True:
         try:
             line = "" if hands_free and not text else input("Tú > " if text else "Intro para hablar o escribe > ")
@@ -73,8 +77,13 @@ def converse(assistant, audio, *, text=False, mute=False, hands_free=False):
             print("Tú >", line or "(sin voz reconocida)")
         if not line.strip():
             if hands_free and not text:
+                silent_turns += 1
+                if silent_turns >= 3:
+                    print("Escucha detenida tras tres turnos en silencio.")
+                    return
                 sleep(0.25)
             continue
+        silent_turns = 0
         if key(line).removeprefix("atlas ") in {"salir", "terminar", "adios", "hasta luego", "parar"}:
             return
         reply = assistant.answer(line)
@@ -106,6 +115,21 @@ def watch(radar, scan, delay=sleep):
             delay(3600)
 
 
+def crm_dialog(radar, write):
+    if not os.environ.get("ATLAS_NOTION_SOURCE"):
+        source = input("ID de la fuente Companies de Notion > ").strip()
+        os.environ["ATLAS_NOTION_SOURCE"] = str(UUID(source))
+    destination()
+    if os.environ.get("NOTION_TOKEN"):
+        return sync(radar, write=write)
+    if not sys.stdin.isatty():
+        raise ValueError("Abre una terminal interactiva para introducir tu token de Notion.")
+    token = getpass("Token de Notion para esta consulta (oculto) > ").strip()
+    if not token:
+        raise ValueError("Consulta cancelada.")
+    return sync(radar, write=write, post=lambda path, body: notion(path, body, token=token))
+
+
 def desk(radar, assistant, audio):
     print("\n  A T L A S   /   ENTERPRISE     •     CONTROL LOCAL\n")
     while True:
@@ -113,7 +137,7 @@ def desk(radar, assistant, audio):
         print("3   Consultar candidatos     4   Hablar con ATLAS")
         print("5   Chat por teclado         6   Comparar con Notion")
         print("7   Revisar altas en Notion  8   Conversación manos libres")
-        print("0   Salir")
+        print("9   Comprobar IA local       0   Salir")
         try:
             choice = input("Elige > ").strip()
             if choice == "0":
@@ -128,7 +152,10 @@ def desk(radar, assistant, audio):
             elif choice in {"4", "5", "8"}:
                 converse(assistant, audio, text=choice == "5", mute=choice == "5", hands_free=choice == "8")
             elif choice in {"6", "7"}:
-                show(sync(radar, write=choice == "7"))
+                show(crm_dialog(radar, write=choice == "7"))
+            elif choice == "9":
+                print("Modelo configurado:", assistant.gateway.settings.model_for("generate"))
+                show(assistant.gateway.check())
         except EOFError:
             return
         except (ValueError, RuntimeError, OSError) as exc:
