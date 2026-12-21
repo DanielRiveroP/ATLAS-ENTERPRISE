@@ -20,7 +20,8 @@ function parse(csv){
   if(!m)continue;
   const name=(m[2]||m[3]||'').replace(/""/g,'"').trim(), id=normalize(name);
   if(!id||name==='_U'||name.length>250)continue;
-  if(!leads.has(id))leads.set(id,{id,name,activity:m[1]});
+  if(!leads.has(id))leads.set(id,{id,name,activity:m[1],activities:[m[1]]});
+  else if(!leads.get(id).activities.includes(m[1]))leads.get(id).activities.push(m[1]);
  }
  if(!leads.size)throw Error('Sin resultados');
  return [...leads.values()];
@@ -40,9 +41,20 @@ async function scan(env,alert){
   sent=date;
  }
  if(alert)for(const l of fresh)seen.add(l.id);
- const batch={leads:[...fresh,...leads.filter(l=>!fresh.includes(l))],seen:[...seen],sent,date,
-  callDate:alert&&fresh.length?date:old.callDate,
-  callEvent:alert&&fresh.length?Date.now():old.callEvent};
+ // The first scheduled import is a baseline. Aggregate sparse changes across scans.
+ const waiting=new Set(old.waiting||[]);
+ if(alert&&old.baseline)for(const l of fresh)waiting.add(l.id);
+ const candidates=leads.filter(l=>waiting.has(l.id));
+ const multi=candidates.find(l=>l.activities.length>=2);
+ const important=alert&&(multi||candidates.length>=3);
+ const selected=important?(multi||candidates[0]).id:old.selected;
+ const first=leads.find(l=>l.id===selected);
+ const reason=important?(multi?'Hay una nueva empresa con varias actividades registradas.':
+   'Se han acumulado '+candidates.length+' empresas nuevas para revisar.'):old.reason;
+ const batch={leads:first?[first,...leads.filter(l=>l!==first)]:leads,seen:[...seen],sent,date,
+  baseline:!!(alert||old.baseline),waiting:important?[]:candidates.map(l=>l.id),selected,reason,
+  callDate:first?(important?date:old.callDate):null,
+  callEvent:first?(important?Date.now():old.callEvent):null};
  await env.RADAR.put('batch',JSON.stringify(batch));return batch;
 }
 async function reply(env,path,input){
@@ -76,6 +88,7 @@ async function reply(env,path,input){
   if(!text)throw Error('Modelo');
   if(['pausa','colgar'].includes(normalize(text)))return {ended:normalize(text)==='colgar'};
  }
+ if(path==='/start'&&input.alert&&batch.reason)text=batch.reason+' '+text;
  return {heard,text,position};
 }
 export default {

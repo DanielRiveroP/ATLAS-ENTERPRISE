@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -49,6 +50,8 @@ outbound_auth=atlas-login
 server_uri=sip:sip.linphone.org:5061\;transport=tls
 client_uri=sip:{caller}@sip.linphone.org
 contact_user={caller}
+line=yes
+endpoint=atlas
 retry_interval=180
 max_retries=3
 expiration=600
@@ -60,7 +63,7 @@ outbound_auth=atlas-login
 outbound_proxy=sip:sip.linphone.org:5061\;transport=tls\;lr
 from_user={caller}
 from_domain=sip.linphone.org
-context=atlas-reject
+context=atlas-owner
 disallow=all
 allow=alaw,ulaw
 direct_media=no
@@ -72,6 +75,41 @@ media_encryption=sdes
 media_encryption_optimistic=no
 """
 
+
+def dialplan(config):
+    from atlas.sip import user
+    caller, owner = user(config["caller"]), user(config["owner"])
+    owner = owner.replace(".", "[.]")
+    return """[general]
+static=yes
+[atlas-owner]
+exten => @CALLER,1,Set(REMOTE=${CHANNEL(pjsip,remote_uri)})
+ same => n,GotoIf($[${REGEX("^@OWNER$" ${PJSIP_PARSE_URI(${REMOTE},user)})} = 1]?domain:deny)
+ same => n(domain),GotoIf($[${REGEX("^sip[.]linphone[.]org$" ${PJSIP_PARSE_URI(${REMOTE},host)})} = 1]?allowed:deny)
+ same => n(allowed),Answer()
+ same => n,AudioSocket(@ID,127.0.0.1:19093)
+ same => n(deny),Hangup()
+""".replace("@CALLER", caller).replace("@OWNER", owner).replace("@ID", config["incoming_id"])
+
+
+INCOMING = """[Unit]
+Description=ATLAS private incoming audio
+After=network-online.target asterisk.service
+Requires=asterisk.service
+[Service]
+User=asterisk
+Group=asterisk
+WorkingDirectory=/opt/atlas
+ExecStart=/opt/atlas/venv/bin/python -m atlas.sip receive
+Restart=on-failure
+RestartSec=15
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+[Install]
+WantedBy=multi-user.target
+"""
 
 SERVICE = """[Unit]
 Description=ATLAS private Linphone call
@@ -149,6 +187,7 @@ def main():
                            "caller": input("Usuario Linphone de ATLAS, sin dominio > ").strip()})
         secret = getpass.getpass("Contraseña SIP de ATLAS > ")
         ip = input("IPv4 pública de la VM > ").strip()
+    config["incoming_id"] = str(uuid4())
     profile_text = profile(config["caller"], secret, ip)
     os.umask(0o022)
     run("apt-get", "update")
@@ -172,12 +211,13 @@ def main():
     (base / "vendor-defaults").chmod(0o700)
     save(conf / "pjsip.conf", profile_text, True)
     save(conf / "rtp.conf", "[general]\nrtpstart=10000\nrtpend=10009\nstrictrtp=yes\n")
-    save(conf / "extensions.conf", "[general]\nstatic=yes\n[atlas-reject]\nexten => _.,1,Hangup()\n")
+    save(conf / "extensions.conf", dialplan(config), True)
     save(conf / "http.conf", "[general]\nenabled=no\n")
     save(conf / "manager.conf", "[general]\nenabled=no\n")
     save(conf / "modules.conf", "[modules]\nautoload=yes\nnoload=chan_iax2.so\nnoload=chan_sip.so\n"
          "noload=chan_unistim.so\nnoload=chan_mgcp.so\nnoload=chan_skinny.so\nnoload=chan_ooh323.so\n")
     save("/etc/systemd/system/atlas-sip.service", SERVICE)
+    save("/etc/systemd/system/atlas-incoming.service", INCOMING)
     save("/etc/systemd/system/atlas-sip.timer", TIMER)
     if sys.argv[1:] == ["--stdin"]:
         save("/etc/systemd/system/atlas-rtp.service", FIREWALL)
@@ -189,7 +229,8 @@ def main():
     run(py, "-m", "pip", "install", "--only-binary=:all:", "piper-tts==1.9.2")
     run(py, "-m", "piper_tts.download_voices", "--download-dir", "/opt/atlas/voice", "es_ES-davefx-medium")
     run("systemctl", "enable", "--now", "asterisk")
-    print("Preparación completada. Las llamadas automáticas siguen apagadas. Continúa en SIP.md.")
+    run("systemctl", "enable", "--now", "atlas-incoming.service")
+    print("Recepción configurada. Las llamadas salientes automáticas siguen apagadas.")
 
 
 if __name__ == "__main__":

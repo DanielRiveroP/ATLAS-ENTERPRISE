@@ -17,15 +17,23 @@ El asistente ATLAS.pyz está pensado para una cuenta personal nueva en [Oracle C
 python3 ATLAS.pyz
 ```
 
-3. Introduce los datos que te pide la terminal. Las claves ocultas no se ven al escribir. Elige de **0 a 6** intentos automáticos al día. Intro conserva el valor inicial de uno. Revisa los recursos y confirma con el código que aparecerá en pantalla. El instalador usa las credenciales temporales de Cloud Shell. No pegues secretos en el chat ni en los comandos.
+3. Introduce los datos que te pide la terminal. Las claves ocultas no se ven al escribir. Pulsa **Intro** para avisos por relevancia sin cupo diario. Usa **0** para pausarlos o introduce un tope propio. Revisa los recursos y confirma con el código que aparecerá en pantalla. El instalador usa las credenciales temporales de Cloud Shell. No pegues secretos en el chat ni en los comandos.
 4. Mantén abierta la pestaña mientras se prepara la red, la VM, Cloudflare, Asterisk, el cortafuegos de audio y la voz Piper. La primera vez puede tardar varios minutos. Elige **1** y confirma el destino. Bloquea el iPhone y contesta. Prueba «la promoción», «para» y «cuelga». Si te escucha y responde, confirma la prueba y el horario. El botón del volante depende del equipo. Compruébalo con el vehículo estacionado.
 5. Cierra el menú con **0**. Tras la configuración puedes apagar el PC. Puedes revocar el token de despliegue de Cloudflare después de verificar el servicio. ATLAS genera una clave separada para las consultas de la VM al Worker.
+
+## Llamar a ATLAS a cualquier hora
+
+Guarda en Linphone la cuenta del emisor con el nombre ATLAS y su dirección SIP completa, por ejemplo `sip:miatlas@sip.linphone.org`. Desde tu cuenta del iPhone llama a ese contacto por Internet. La respuesta inicial será «Aquí Atlas. Te escucho». Prueba «dame el resumen», «la promoción» y «cuelga». La entrada está disponible fuera del horario de avisos y aunque pauses las salientes. Solo admite una conversación simultánea. Prueba la ruta del audio con el coche estacionado. El inicio por Siri y los controles del volante dependen de la app y del coche.
+
+El servidor acepta la ruta de registro de Asterisk y filtra por usuario y dominio SIP. La identidad declarada en señalización no sustituye una autenticación fuerte. No uses la llamada para secretos o para autorizar acciones. Se requiere que Linphone conserve el parámetro line y entregue la invitación por el registro TLS activo. Si no entra, comprueba el registro, el perfil de cifrado y el estado de atlas-incoming.service. No abras puertos adicionales. Si ya tenías una VM de una versión anterior, volver a abrir el menú no migra automáticamente los componentes instalados.
 
 ## Modificar o pausar
 
 En la misma cuenta vuelve a ejecutar `python3 ATLAS.pyz`. La opción **1** pide otra llamada de prueba. **2** cambia el límite de avisos y **3** los detiene. **4** comprueba el registro, el Worker y la síntesis. Si cambió la IP de Cloud Shell, el asistente pide autorización para actualizar la regla SSH de su propia red. La comprobación de SSH usa la clave de la VM obtenida desde la consola de Oracle.
 
-La programación revisa el registro a las 9, 11, 13, 15, 17 y 18 UTC. Entre las 10 y las 20 de Canarias la VM comprueba cada 15 minutos si hay un lote nuevo. El primer lote también puede generar una llamada. No repite un lote ya marcado, deja una hora entre intentos automáticos y evita llamadas simultáneas. El máximo no es una cantidad de llamadas garantizada. Las novedades se agrupan y la consulta usa el lote más reciente. Las pruebas manuales requieren confirmación cada vez y quedan fuera del límite. Cada conversación dura como máximo cinco minutos.
+La programación revisa el registro cada hora de 9 a 19 UTC. La primera carga establece la referencia. Se genera una oportunidad de llamada si aparece un nombre comercial nuevo con varias actividades filtradas o se acumulan tres nombres nuevos. Son indicios para investigar. No prueban intención de compra. El modelo conversa y el código decide cuándo avisar.
+
+Entre las 10 y las 20 de Canarias la VM consulta cada 15 minutos el lote relevante más reciente del día. No repite un lote ya marcado, deja una hora entre intentos y evita llamadas simultáneas. Una actualización fuera de horario puede quedar sin llamada. No se repiten llamadas perdidas. Las pruebas manuales quedan fuera del límite. Cada conversación dura como máximo cinco minutos y se cierra tras unos 55 segundos de inactividad. El servicio depende de la cobertura y cuota disponibles.
 
 ## Límites, privacidad y recuperación
 

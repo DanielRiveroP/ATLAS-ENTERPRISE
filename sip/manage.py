@@ -9,7 +9,7 @@ import tempfile
 
 
 def manage(limit):
-    if not 0 <= limit <= 6 or os.getuid() != 0:
+    if limit < -1 or os.getuid() != 0:
         raise SystemExit("Límite inválido o faltan permisos.")
     path = Path("/etc/atlas-sip.json")
     config = json.loads(path.read_text())
