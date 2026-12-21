@@ -11,7 +11,7 @@ from uuid import uuid4
 import wave
 
 from atlas import sip
-from sip.prepare import profile, dialplan
+from sip.prepare import profile, dialplan, SERVICE
 
 
 class SipTest(unittest.TestCase):
@@ -97,6 +97,46 @@ class SipTest(unittest.TestCase):
 
 
 class SocketTest(unittest.IsolatedAsyncioTestCase):
+    async def test_long_active_call_and_unanswered_silence(self):
+        # A controlled clock tests long conversations without making a real call.
+        from unittest.mock import AsyncMock
+        reader = asyncio.StreamReader()
+        writer = Mock()
+        writer.drain = AsyncMock()
+        voice = Mock()
+        voice.turn.return_value = b"v"*320
+        voice.speak.return_value = b"a"*320
+        now = [0]
+        task = asyncio.create_task(sip.bridge(reader, writer, voice, b"", lambda: now[0]))
+        async def until(predicate):
+            for _ in range(150):
+                if predicate():
+                    return
+                await asyncio.sleep(.01)
+            self.fail("Audio did not advance")
+        try:
+            await until(lambda: writer.write.called)
+            for i in range(1,7):
+                now[0] = i*120
+                reader.feed_data((b"\x10\x01\x40"+b"\x00\x0c"*160)*12 +
+                                 (b"\x10\x01\x40"+sip.SILENCE)*36)
+                await until(lambda: voice.turn.call_count == i)
+                await asyncio.sleep(.06)
+                self.assertFalse(task.done())
+            voice.speak.assert_not_called()
+            now[0] += 181
+            await until(lambda: voice.speak.called)
+            await asyncio.sleep(.08)
+            self.assertFalse(task.done())
+            now[0] += 61
+            await asyncio.wait_for(task, 2)
+            voice.speak.assert_called_once()
+            self.assertIn("TimeoutStartSec=infinity", SERVICE)
+        finally:
+            if not task.done():
+                reader.feed_eof()
+                await task
+
     async def test_incoming_call(self):
         ident = uuid4()
         ready = asyncio.Event()

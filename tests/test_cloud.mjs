@@ -3,9 +3,19 @@ import assert from "node:assert/strict";
 import worker from "../data/atlas-worker.mjs";
 const key="x".repeat(40);
 let data, notices=0, speech="", response="cualquier respuesta";
+let batches=0, bad=false, score=25, decision='save', outage=false;
+function review(params){
+ batches++;
+ if(outage)throw Error('quota');
+ const facts=JSON.parse(params.messages[1].content);
+ assert.ok(!JSON.stringify(facts).includes('Marca'));
+ if(bad)return {response:'invalid'};
+ return {response:{reviews:facts.map(({index})=>({index,score,decision,topic:'reservas',
+  reason:'Tal vez necesiten revisar los pasos de reserva.'}))}};
+}
 let csv="actividad_id;actividad_tipo;actividad_nombre_comercial;direccion_isla_nombre;latitud\n1;Kayak;Marca;Tenerife;0";
 const env={ATLAS_KEY:key,TOPIC:"b".repeat(40),RADAR:{get:async()=>data,put:async(k,v)=>data=JSON.parse(v)},
- AI:{run:async model=>model.includes("whisper")?{text:speech}:{response}}};
+ AI:{run:async (model,p)=>p.response_format?review(p):model.includes("whisper")?{text:speech}:{response}}};
 globalThis.fetch=async (url,options)=>{
  if(url.includes('ntfy.sh')){
   notices++;
@@ -27,23 +37,44 @@ assert.ok(!first.text.includes("Marca"));
 assert.equal((await (await req("pending")).json()).date,null);
 assert.equal((await req("pending","bad")).status,403);
 await worker.scheduled({},env);await worker.scheduled({},env);
+assert.equal(batches,1);
+assert.equal(data.leads[0].review.score,25);
 assert.equal((await (await req("pending")).json()).date,null);
 csv+="\n2;Kayak;Segunda;Tenerife;0";
 await worker.scheduled({},env);
 assert.equal((await (await req("pending")).json()).date,null);
 csv+="\n3;Buceo;Segunda;Tenerife;0";
+score=96;decision='save';
+await worker.scheduled({},env);
+assert.equal(data.callEvent,null);
+assert.equal(notices,0);
+assert.equal(batches,3);
+decision='call';score=79;
+csv+="\n4;Buceo;Tercera;Tenerife;0\n5;Buceo;Cuarta;Tenerife;0\n6;Buceo;Quinta;Tenerife;0";
+await worker.scheduled({},env);
+assert.equal(data.callEvent,null);
+csv+="\n7;Parapente;Sexta;Tenerife;0";
+bad=true;
+await worker.scheduled({},env);
+assert.equal(data.callEvent,null);
+assert.equal(data.leads.find(l=>l.id==='sexta').review,undefined);
+bad=false;outage=true;
+await worker.scheduled({},env);
+assert.equal(data.callEvent,null);
+outage=false;score=92;
 await worker.scheduled({},env);
 assert.equal((await (await req("pending")).json()).date,new Date().toISOString().slice(0,10));
-assert.ok(data.reason.includes("varias actividades"));
+assert.equal(data.selected,'sexta');
+const opening=async event=>(await worker.fetch(new Request("https://example.org/start",{method:"POST",
+ headers:{Authorization:"Bearer "+key},body:JSON.stringify({alert:true,event})}),env)).json();
+assert.ok((await opening(data.callEvent)).text.includes('92 sobre cien'));
+assert.equal((await opening(1)).ended,true);
 const event=data.callEvent;
 await worker.scheduled({},env);
 assert.equal(data.callEvent,event);
-csv+="\n4;Buceo;Tercera;Tenerife;0\n5;Buceo;Cuarta;Tenerife;0";
-await worker.scheduled({},env);
-assert.equal(data.callEvent,event);
-csv+="\n6;Buceo;Quinta;Tenerife;0";
-await worker.scheduled({},env);
-assert.ok(data.reason.includes("3 empresas"));
+assert.equal(batches,7);
+speech='¿Por qué me llamas?';
+assert.ok((await (await req('turn')).json()).text.includes('hipótesis'));
 assert.equal(notices,1);
 for(const [phrase,decision] of [["Atlas, para",false],["Parar",false],["Oye, espera un momento",false],
  ["cuelga",true],["vamos a terminar la llamada",true],["no cuelgues",undefined],["para qué sirve",undefined]]){
