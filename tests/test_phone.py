@@ -9,11 +9,21 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from atlas.phone import Alerts, Call, handler, MAX_PCM
+from atlas.intent import control
 from atlas.radar import Radar
 from atlas.store import Store
 
 
 class MobileTest(TestCase):
+    def test_control_language(self):
+        for phrase in ("¡Atlas, para!", "parar", "oye espera un momento",
+                       "por favor deja de hablar", "silencio", "detente", "para ya"):
+            self.assertEqual(control(phrase), "pause")
+        for phrase in ("cuelga", "Atlas, termina la llamada", "vamos a colgar", "corta la llamada"):
+            self.assertEqual(control(phrase), "end")
+        for phrase in ("no cuelgues", "¿para qué sirve?", "campaña para Tenerife", "no pares"):
+            self.assertEqual(control(phrase), "")
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -14,7 +14,8 @@ from .assistant import Assistant, paused
 from .audio import Audio
 from .config import Settings
 from .model import Ollama
-from .radar import Radar, key
+from .radar import Radar
+from .intent import control
 from .runtime import inference_slot
 from .store import Store
 
@@ -117,11 +118,12 @@ class Call:
                     self.bot.history.clear()
                     return "", "", b""
                 text = self.transcribe(pcm)
-                if key(text).removeprefix("atlas ") in {"salir", "cuelga", "colgar", "terminar", "adios"}:
+                action = control(text)
+                if action == "end":
                     self.session = None
                     self.bot.history.clear()
                     return "", "", b""
-                if not text:
+                if not text or action == "pause":
                     self.last = time()
                     return "", "", b""
                 response = self.bot.answer(text)

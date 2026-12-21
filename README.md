@@ -4,7 +4,7 @@ ATLAS es una infraestructura local para investigar oportunidades de negocio, cre
 
 ## Hablar con ATLAS y buscar empresas
 
-**iPhone** · [Configuración de avisos y llamadas por Internet](LLAMADAS.md). Abre **LLAMADAS.cmd** en el equipo personal. La conversación en Safari admite interrupciones por voz o botón. El aviso es opcional y no es una llamada telefónica nativa.
+**iPhone con el PC apagado** · [Despliegue en Workers Free](NUBE.md). Safari permite interrumpir por voz o botón. «Para» silencia la respuesta y «cuelga» finaliza la sesión. También puedes usar [el modo local con Piper](LLAMADAS.md). El aviso opcional invita a abrir la sesión en Safari.
 
 En Windows x64 puedes elegir **VOZ-ATLAS.cmd** para usar la voz española local DaveFX de Piper. Pide permiso para descargar los componentes en la carpeta del proyecto la primera vez. Pulsa **V** para oír una muestra y después **8** para conversar. [Configuración en casa](ARRANQUE.md)
 

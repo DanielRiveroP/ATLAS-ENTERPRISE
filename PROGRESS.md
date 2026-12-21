@@ -1,5 +1,10 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Nube opcional y órdenes de voz
+
+- [Modo independiente en Cloudflare](NUBE.md) con radar diario, transcripción, generación, voz del navegador y aviso genérico. Separadas pausa y finalización de sesión. El procesamiento de audio en la nube exige aceptar las condiciones del proveedor al configurar la cuenta personal.
+- 61 pruebas Python aprobadas. Pasaron `node tests/test_phone.cjs` y, tras `python cloud/build.py`, `node tests/test_cloud.mjs` con servicios simulados. El lector JavaScript devolvió 219 nombres al procesar una copia real del registro. No se desplegó la nube ni se enviaron avisos. Faltan pruebas reales de cuota, API, reconocimiento y audio en iPhone.
+
 ## 21 de diciembre de 2026 · Sesión de voz para iPhone
 
 - Implementados el servidor de acceso privado, el cliente para Safari, un aviso opcional de nuevas candidatas y la lectura del informe con ritmo ajustado. [Configuración y límites](LLAMADAS.md).

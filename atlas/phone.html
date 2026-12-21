@@ -15,16 +15,19 @@ h1{font-size:22px;font-weight:500}#reply{min-height:90px}button{width:100%;paddi
 <main><header>ATLAS</header><div id="orb"></div>
 <h1 id="state">Línea privada</h1><small id="heard"></small>
 <p id="reply">El micrófono solo se activa al responder. Mantén Safari en primer plano.</p>
+<input hidden id="secret" type="password" placeholder="Clave privada de ATLAS" autocomplete="off" style="font-size:17px;width:100%;padding:14px">
 <button id="start">Responder</button><button id="cut" hidden>Interrumpir</button>
 <button id="end" hidden>Colgar</button>
 <label><input type="checkbox" id="auto" checked> Interrumpir con mi voz</label>
 <small>Usa auriculares para evitar el eco. El audio se procesa en tu PC.</small></main>
 <script>
 const el=id=>document.getElementById(id), state=t=>el('state').textContent=t;
-if(location.hash.length>1){
+const cloud=false;
+if(!cloud&&location.hash.length>1){
  localStorage.setItem('atlas',location.hash.slice(1));history.replaceState(null,'','/');
 }
-const token=localStorage.getItem('atlas');
+let token=localStorage.getItem('atlas'),historyTurns=[],position=0;
+if(cloud&&!token)el('secret').hidden=false;
 let ctx,mic,node,player,session='',generation=0,controller,busy=false;
 let chunks=[],pre=[],speaking=false,quiet=0,loud=0;
 function reset(){chunks=[];pre=[];speaking=false;quiet=loud=0}
@@ -35,7 +38,8 @@ function interrupt(){
 }
 function stop(message='Llamada finalizada'){
  const old=session;session='';interrupt();
- if(old)fetch('/end',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Call':old},keepalive:true}).catch(()=>{});
+ historyTurns=[];position=0;
+ if(old&&!cloud)fetch('/end',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Call':old},keepalive:true}).catch(()=>{});
  node?.disconnect();node=null;mic?.getTracks().forEach(t=>t.stop());mic=null;
  ctx?.close().catch(()=>{});ctx=null;document.body.classList.remove('live');
  el('start').hidden=false;el('end').hidden=el('cut').hidden=true;
@@ -45,12 +49,28 @@ async function send(path,body){
  const id=++generation;busy=true;state('Un momento…');
  controller=new AbortController();
  try{
+  if(cloud)body=JSON.stringify({pcm:body?wav64(body):'',history:historyTurns,position});
   const r=await fetch(path,{method:'POST',body,signal:controller.signal,
     headers:{Authorization:'Bearer '+token,'X-Call':session}});
   if(id!==generation)return;
+  if(cloud&&!r.ok){
+    if(r.status===403){localStorage.removeItem('atlas');token=null;el('secret').hidden=false}
+    return stop(r.status===403?'Comprueba tu clave':'Revisa la cuota o la conexión');
+  }
   if(!r.ok)return stop(r.status===403?'Escanea el QR actualizado':r.status===409?'Vuelve a responder':'Comprueba el PC y el modo gaming');
   const data=await r.json();if(id!==generation)return;
   if(data.ended)return stop();
+  if(cloud&&data.text){
+   position=data.position;historyTurns.push([data.heard,data.text]);historyTurns=historyTurns.slice(-3);
+   el('heard').textContent=data.heard;el('reply').textContent=data.text;
+   const u=new SpeechSynthesisUtterance(data.text);
+   u.lang='es-ES';u.rate=.94;u.pitch=.94;
+   const voices=speechSynthesis.getVoices().filter(v=>v.lang.replace('_','-')==='es-ES'&&v.localService);
+   u.voice=voices.find(v=>/premium|mejorada|enhanced/i.test(v.name))||voices[0]||null;
+   player={stop:()=>speechSynthesis.cancel()};
+   u.onend=u.onerror=()=>{if(id===generation){player=null;busy=false;reset();state('Te escucho')}};
+   reset();state('Atlas habla');speechSynthesis.speak(u);return
+  }
   if(!data.audio){busy=false;state('Te escucho');return}
   el('heard').textContent=data.heard;el('reply').textContent=data.text;
   const buffer=await ctx.decodeAudioData(Uint8Array.from(atob(data.audio),c=>c.charCodeAt(0)).buffer);
@@ -59,6 +79,15 @@ async function send(path,body){
   player.onended=()=>{if(id===generation){player=null;busy=false;reset();state('Te escucho')}};
   reset();player.start();state('Atlas habla');
  }catch(e){if(id===generation)stop('Revisa la conexión privada')}
+}
+function wav64(body){
+ const bytes=new Uint8Array(44+body.byteLength),d=new DataView(bytes.buffer);
+ for(const [at,s] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])bytes.set(new TextEncoder().encode(s),at);
+ for(const [at,n] of [[4,bytes.length-8],[16,16],[24,16000],[28,32000],[40,body.byteLength]])d.setUint32(at,n,true);
+ for(const [at,n] of [[20,1],[22,1],[32,2],[34,16]])d.setUint16(at,n,true);
+ bytes.set(new Uint8Array(body),44);let raw='';
+ for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ return btoa(raw);
 }
 function capture(event){
  if(!session||!ctx||(busy&&!player))return;
@@ -81,6 +110,11 @@ function capture(event){
  reset();send('/turn',buf.buffer);
 }
 el('start').onclick=async()=>{
+ if(cloud&&!token){
+  token=el('secret').value.trim();if(!token)return state('Introduce tu clave');
+  el('secret').value='';el('secret').hidden=true;localStorage.setItem('atlas',token);
+ }
+ if(cloud){speechSynthesis.getVoices();speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}
  if(!token)return state('Escanea el QR del PC');
  el('start').hidden=true;el('end').hidden=false;
  const id=++generation;
