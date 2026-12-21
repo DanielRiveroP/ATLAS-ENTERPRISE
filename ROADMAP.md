@@ -16,6 +16,8 @@ La portabilidad es transversal. El portátil, la RTX 4060 Ti de 8 GiB y la RTX 4
 
 ## Diseño del repositorio
 
+Radar25 amplía la fase 2 con un registro sectorial y una lista de revisión para Notion. La primera parte de la fase 3 incluye conversación local por turnos. Quedan pendientes las pruebas de audio en equipos reales y la autorización móvil. Consulta la [guía de uso](ARRANQUE.md).
+
 `atlas/config.py` configura límites y rutas. `atlas/model.py` define el contrato de inferencia y adapta Ollama. `atlas/store.py` aloja el registro versionado de tareas, la memoria y la auditoría. `atlas/runtime.py` contiene la política del worker y el control de ejecución. `atlas/sources.py` consulta fuentes de solo lectura y guarda procedencia. `atlas/research.py` genera y valida fichas. `atlas/research_store.py` coordina horarios, resultados y autorizaciones. `atlas/__main__.py` es la entrada local. `tests/` incluye pruebas reproducibles con SQLite y un servidor HTTP de prueba.
 
 Los módulos futuros se incorporan por proyecto con manejadores explícitos, cargas versionadas y capacidades concedidas por el núcleo. Investigación separa adquisición de evidencias, análisis y validación. Voz separa transcripción, síntesis y canal móvil. Construcción, publicación y reconciliación tendrán procesos e identidades distintos. La base local y su bloqueo residen en un sistema de archivos local de un único SO. La coordinación entre máquinas requerirá un almacén y mecanismos de ejecución distintos. Usamos el diario SQLite DELETE para admitir el runtime disponible y reconsideraremos WAL con una versión corregida y una carga de trabajo que lo justifique.

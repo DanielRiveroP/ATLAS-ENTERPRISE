@@ -1,5 +1,12 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Radar25 y voz local
+
+- Incorporados el menú, el diálogo en español por turnos, la consulta de propuestas y la preparación de entrevistas con Ollama. El micrófono se activa bajo demanda. La conversación carece de permisos de escritura.
+- El [registro de Canarias](https://datos.canarias.es/catalogos/general/dataset/actividades-de-turismo-activo-inscritas-en-el-registro-general-turistico-de-canarias/resource/b56bdbed-8ce8-419d-ad78-78230cf20f65) devolvió 219 nombres comerciales normalizados en Tenerife con los cinco filtros predeterminados. La unidad es el nombre comercial, sin confirmar empresa única, demanda ni intención de compra. Overpass devolvió HTTP 502 en la comprobación final. Se recuperaron cinco coincidencias de una lista local independiente. Pendiente verificar la titularidad.
+- Windows y Python 3.12. Pasaron 54 pruebas con `python -m unittest discover -s tests -q`. Comprobados el menú por teclado, el diagnóstico de proveedores y la descarga real del CSV. El entorno detectó reconocimiento español sin síntesis española disponible. Las nuevas pruebas usan dobles para audio, modelo, SearXNG y Notion. Cubren silencio, pausa, caché, datos incompletos, paginación, cancelación, cambio del lote y recuperación tras escritura incierta.
+- Pendientes la prueba acústica en el equipo personal, generación conversacional real, búsqueda SearXNG real, compilación del módulo opcional Java y prueba del CRM con la integración del propietario. No se activó el micrófono ni se enviaron altas reales. La fase 3 sigue abierta. [Guía de arranque](ARRANQUE.md)
+
 ## 17 de diciembre de 2026
 
 - Inicializado Git local en `main`. Revisadas las 40 páginas de ATLAS Documento Maestro, edición 1.0, capítulos 1–34 y bibliografía. Sus ejemplos se trataron como propuestas técnicas. La actualización del propietario fija las prioridades.
