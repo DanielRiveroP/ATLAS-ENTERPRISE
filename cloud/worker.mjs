@@ -40,7 +40,8 @@ async function scan(env,alert){
   sent=date;
  }
  if(alert)for(const l of fresh)seen.add(l.id);
- const batch={leads:[...fresh,...leads.filter(l=>!fresh.includes(l))],seen:[...seen],sent,date};
+ const batch={leads:[...fresh,...leads.filter(l=>!fresh.includes(l))],seen:[...seen],sent,date,
+  callDate:alert&&fresh.length?date:old.callDate};
  await env.RADAR.put('batch',JSON.stringify(batch));return batch;
 }
 async function reply(env,path,input){
@@ -83,11 +84,17 @@ export default {
   const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
   if(path==='/'&&request.method==='GET')return new Response(page,{headers:{...headers,'Content-Type':'text/html;charset=UTF-8',
    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"}});
-  if(request.method!=='POST'||!['/start','/turn'].includes(path))return new Response(null,{status:404});
+  if(request.method!=='POST'||!['/start','/turn','/pending'].includes(path))return new Response(null,{status:404});
   if(!/^[a-zA-Z0-9_-]{32,128}$/.test(env.ATLAS_KEY||'')||request.headers.get('Authorization')!=='Bearer '+env.ATLAS_KEY)
    return new Response(null,{status:403});
   if(Number(request.headers.get('Content-Length'))>720000)return new Response(null,{status:413});
-  try{return Response.json(await reply(env,path,await request.json()),{headers})}
+  try{
+   if(path==='/pending'){
+    const batch=await env.RADAR.get('batch','json');
+    return Response.json({date:batch?.callDate||null},{headers});
+   }
+   return Response.json(await reply(env,path,await request.json()),{headers})
+  }
   catch{return new Response(null,{status:503,headers})}
  }
 };

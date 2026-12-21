@@ -1,5 +1,11 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Piloto de telefonía
+
+- [Linphone y Asterisk](SIP.md) como ruta opcional a una única cuenta del propietario, con llamada manual, reserva diaria persistente y temporizador desactivado inicialmente. Se añadió la fecha de novedades a la API autenticada del Worker.
+- Pasaron 67 pruebas Python en Windows, incluidas seis de SIP. Se comprobó el transporte TCP en bucle local con tramas sintéticas de AudioSocket en un único proceso, la interrupción, la exclusión de destinos externos, los formatos y el límite de llamadas. Pasaron ambas pruebas de Node, con API simulada. El paquete del servidor está diseñado para Python 3.12 en Ubuntu 24.04.
+- No se han instalado componentes, creado cuentas, realizado llamadas, desplegado el Worker ni aprovisionado recursos. Queda por comprobar la disponibilidad de Oracle, los módulos de Ubuntu en ARM64, TLS y SRTP con el proveedor, la recepción en iPhone bloqueado, los tiempos de respuesta y el audio en el coche.
+
 ## 21 de diciembre de 2026 · Nube opcional y órdenes de voz
 
 - [Modo independiente en Cloudflare](NUBE.md) con radar diario, transcripción, generación, voz del navegador y aviso genérico. Separadas pausa y finalización de sesión. El procesamiento de audio en la nube exige aceptar las condiciones del proveedor al configurar la cuenta personal.
