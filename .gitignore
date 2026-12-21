@@ -7,3 +7,8 @@ atlas.local.toml
 .env
 *.sqlite3*
 *.gguf
+*.wav
+*.onnx
+prospectos.csv
+radar25/target/
+*.local.json

@@ -29,6 +29,8 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="python -m atlas", description="Núcleo local de ATLAS Enterprise.")
     root.add_argument("--config", type=Path, help="Ruta a la configuración TOML.")
     commands = root.add_subparsers(dest="command", required=True)
+    from .desk import install
+    install(commands)
     for name in ("init", "doctor", "hardware", "status", "audit"):
         commands.add_parser(name)
     ask = commands.add_parser("enqueue")
@@ -184,6 +186,9 @@ def run_portfolio(args: argparse.Namespace, store: Store) -> None:
 def run(args: argparse.Namespace, settings: Settings, store: Store) -> int:
     ollama = Ollama(settings)
     match args.command:
+        case "radar" | "voice" | "desk":
+            from .desk import launch
+            return launch(args, store, ollama)
         case "init":
             report({"database": str(store.path)})
         case "doctor":

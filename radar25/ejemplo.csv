@@ -1,0 +1,6 @@
+actividad_id;actividad_tipo;actividad_nombre_comercial;direccion_isla_nombre;longitud;latitud
+DEMO-1;Kayak;Mar de Ejemplo;Tenerife;;
+DEMO-2;Snorkel;MAR DE EJEMPLO;Tenerife;;
+DEMO-3;Rutas En Quads;Quads de Prueba;Tenerife;;
+DEMO-4;Kayak;Prueba de otra isla;Lanzarote;;
+DEMO-5;Senderismo;Rutas de Muestra;Tenerife;;
