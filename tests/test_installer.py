@@ -73,7 +73,7 @@ class InstallerTest(unittest.TestCase):
         self.assertIn(b'"name": "RADAR"',raw)
         self.assertIn(b'"name": "AI"',raw)
         self.assertNotIn(b"b"*40,raw)
-        self.assertEqual(cf.api.call_args.args[2], [{"cron":"0 9,11,13,15,17,18 * * *"}])
+        self.assertEqual(cf.api.call_args.args[2], [{"cron":"0 9-19 * * *"}])
 
     def test_only_send_secrets_on_stdin(self):
         state = dict(owner="owner",caller="atlas",host="atlas.demo.workers.dev",daily_limit=2,secret="private_key")

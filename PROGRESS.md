@@ -1,5 +1,10 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Recepción y avisos por relevancia
+
+- Añadidos el servicio de recepción por AudioSocket, la ruta de registro y los filtros de identidad SIP. La instalación nueva habilita la recepción y ofrece avisos automáticos sin cupo diario, con criterio explícito de relevancia, horario, pausa y deduplicación. Los avisos siguen desactivados hasta confirmarlos.
+- Pasaron 75 pruebas Python y las dos pruebas Node. Se comprobó recepción en bucle local con UUID válido e inválido, séptimo evento y acumulación de oportunidades sintéticas. Paquete ATLAS.pyz generado y comprobado sin red. Sin despliegue. Queda validar el registro, el parámetro line, el filtrado del proveedor, el iPhone y el manos libres reales. El identificador de llamada no da acceso a herramientas ni sirve como autorización.
+
 ## 21 de diciembre de 2026 · Asistente de instalación en Cloud Shell
 
 - Incorporado el generador `python deploy/build.py` para entregar ATLAS.pyz. [Guía](CASA.md). El asistente configura la infraestructura desde Oracle Cloud Shell y exige confirmación antes de la prueba de llamada y la activación del temporizador.

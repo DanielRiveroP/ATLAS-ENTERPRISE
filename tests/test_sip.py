@@ -11,10 +11,32 @@ from uuid import uuid4
 import wave
 
 from atlas import sip
-from sip.prepare import profile
+from sip.prepare import profile, dialplan
 
 
 class SipTest(unittest.TestCase):
+    def test_owner_route(self):
+        config = {"caller":"mybot", "owner":"user.one", "incoming_id":str(uuid4())}
+        route = dialplan(config)
+        self.assertIn("exten => mybot,1", route)
+        self.assertIn("^user[.]one$", route)
+        self.assertIn("^sip[.]linphone[.]org$", route)
+        self.assertIn("AudioSocket("+config["incoming_id"]+",127.0.0.1:19093)", route)
+        with self.assertRaises(ValueError):
+            dialplan({**config, "owner":"bad*"})
+
+    def test_seventh_relevant_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now = datetime(2026, 12, 21, 18)
+            for i in range(6):
+                p = Path(tmp)/("attempt-2026-12-21-"+str(i))
+                p.touch()
+                import os
+                os.utime(p, (1,1))
+            event = {"date":"2026-12-21", "event":7}
+            self.assertTrue(sip.slot(Path(tmp), now, event, -1))
+            self.assertIsNone(sip.slot(Path(tmp), now, event, 6))
+
     def test_only_one_per_local_day(self):
         day = "2026-12-21"
         self.assertFalse(sip.due(datetime(2026, 12, 21, 9), day, None))
@@ -75,6 +97,37 @@ class SipTest(unittest.TestCase):
 
 
 class SocketTest(unittest.IsolatedAsyncioTestCase):
+    async def test_incoming_call(self):
+        ident = uuid4()
+        ready = asyncio.Event()
+        listeners = {}
+        real_server = asyncio.start_server
+
+        async def open_local(callback, address, port):
+            server = await real_server(callback, address, 0)
+            listeners[port] = server.sockets[0].getsockname()[1]
+            ready.set()
+            return server
+
+        with patch.object(sip.asyncio, "start_server", open_local), patch.object(sip, "Voice") as voice:
+            voice.return_value.speak.return_value = b"v"*320
+            service = asyncio.create_task(sip.incoming({"incoming_id":str(ident)}))
+            try:
+                await asyncio.wait_for(ready.wait(), 3)
+                for incoming in (uuid4(), ident):
+                    r,w = await asyncio.open_connection("127.0.0.1", listeners[sip.PORT+1])
+                    w.write(b"\x01\x00\x10"+incoming.bytes)
+                    if incoming == ident:
+                        self.assertEqual(await asyncio.wait_for(sip.packet(r), 3), (16,b"v"*320))
+                        w.write(b"\x00\x00\x00")
+                    else:
+                        self.assertEqual(await asyncio.wait_for(r.read(), 3), b"")
+                    w.close()
+                    await w.wait_closed()
+            finally:
+                service.cancel()
+                await asyncio.gather(service, return_exceptions=True)
+
     async def test_real_loopback(self):
         # Exercise the TCP protocol on an ephemeral port with no SIP client.
         done = asyncio.Event()

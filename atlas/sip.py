@@ -1,4 +1,4 @@
-"""Outbound, owner-only SIP pilot. Ubuntu 24.04 / Python 3.12 / Asterisk 20."""
+"""Personal SIP pilot. Ubuntu 24.04 / Python 3.12 / Asterisk 20."""
 import argparse
 import asyncio
 import base64
@@ -40,8 +40,8 @@ def validate(config):
         raise ValueError("Usa el host workers.dev de tu despliegue.")
     if not re.fullmatch("[a-zA-Z0-9_-]{32,128}", config["key"]):
         raise ValueError("ATLAS_KEY inválida.")
-    if type(config.get("daily_limit", 1)) is not int or not 0 <= config.get("daily_limit", 1) <= 6:
-        raise ValueError("El límite diario debe estar entre 0 y 6.")
+    if type(config.get("daily_limit", 1)) is not int or config.get("daily_limit", 1) < -1:
+        raise ValueError("Límite inválido.")
     return config
 
 
@@ -69,7 +69,7 @@ def slot(folder, now, batch, limit):
         return None
     marker = day if event is None else f"{day}-{event}"
     attempts = list(folder.glob("attempt-" + day + "*"))
-    if len(attempts) >= limit or (folder / ("attempt-" + marker)).exists():
+    if (limit > 0 and len(attempts) >= limit) or (folder / ("attempt-" + marker)).exists():
         return None
     if any(now.timestamp() - p.stat().st_mtime < 3600 for p in attempts):
         return None
@@ -121,9 +121,9 @@ class Voice:
         self.audio.piper_path = "/opt/atlas/voice/es_ES-davefx-medium.onnx"
         self.audio.cinema = True
 
-    def turn(self, pcm=None):
+    def turn(self, pcm=None, alert=False):
         data = post(self.config, "start" if pcm is None else "turn",
-                    {"position": self.position, "history": self.history,
+                    {"position": self.position, "history": self.history, "alert": alert,
                      "pcm": "" if pcm is None else pcm_wav(pcm)})
         if data.get("ended"):
             return None
@@ -132,6 +132,9 @@ class Voice:
             return b""
         self.position = data.get("position", 0)
         self.history = (self.history + [[data.get("heard", ""), text]])[-3:]
+        return self.speak(text)
+
+    def speak(self, text):
         import audioop  # VM only. Ubuntu 24.04 uses CPython 3.12.
         with wave.open(BytesIO(self.audio._synthesize(text)), "rb") as w:
             if (w.getnchannels(), w.getsampwidth()) != (1, 2):
@@ -267,11 +270,42 @@ async def dial(config, voice, greeting, date=None):
             path.unlink(missing_ok=True)
 
 
+async def incoming(config):
+    """Only Asterisk on loopback can relay a call with the configured identifier."""
+    from uuid import UUID
+    expected = UUID(config["incoming_id"]).bytes
+    voice = Voice(config)
+    greeting = await asyncio.to_thread(voice.speak, "Aquí Atlas. Te escucho.")
+    busy = asyncio.Lock()
+
+    async def accept(reader, writer):
+        try:
+            kind, identifier = await asyncio.wait_for(packet(reader), 3)
+            if kind != 1 or identifier != expected or busy.locked():
+                return
+            async with busy:
+                # The outgoing service binds PORT for the duration of a call too.
+                async with await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", PORT):
+                    session = Voice(config)
+                    session.audio = voice.audio
+                    await bridge(reader, writer, session, greeting)
+        except (OSError, EOFError, ValueError, RuntimeError, http.client.HTTPException):
+            pass
+        finally:
+            writer.close()
+
+    async with await asyncio.start_server(accept, "127.0.0.1", PORT + 1) as service:
+        await service.serve_forever()
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["check", "test", "poll"])
+    parser.add_argument("action", choices=["check", "test", "poll", "receive"])
     action = parser.parse_args().action
     config = validate(json.loads(CONFIG.read_text()))
+    if action == "receive":
+        asyncio.run(incoming(config))
+        return
     now = datetime.now(ZoneInfo("Atlantic/Canary"))
     today = now.date().isoformat()
     marker = None
@@ -288,7 +322,7 @@ def main():
     if action == "test" and input("Llamar a tu cuenta " + config["owner"] + ". Escribe LLAMAR > ") != "LLAMAR":
         return
     voice = Voice(config)
-    greeting = voice.turn()
+    greeting = voice.turn(alert=action == "poll")
     if not greeting:
         raise RuntimeError("Sin locución inicial. No se marca.")
     if action == "check":

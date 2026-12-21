@@ -264,7 +264,7 @@ class Cloudflare:
         mime, body = multipart(asset("worker.mjs"), state["kv"], state["secret"])
         self.api("PUT", path, body, mime)
         self.api("POST", path + "/subdomain", {"enabled": True})
-        self.api("PUT", path + "/schedules", [{"cron": "0 9,11,13,15,17,18 * * *"}])
+        self.api("PUT", path + "/schedules", [{"cron": "0 9-19 * * *"}])
         state["host"] = name + "." + domain["subdomain"] + ".workers.dev"
         save(state)
 
@@ -280,9 +280,17 @@ def remote_install(ip, state, password):
 
 
 def daily():
-    value = input("Máximo de intentos automáticos al día, 0 a 6 [1] > ").strip() or "1"
-    require(value in tuple("0123456"), "Usa un valor de 0 a 6.")
+    value = input("Avisos por relevancia sin cupo [Intro], 0 para pausar o un máximo diario > ").strip()
+    if not value or value.lower() == "auto":
+        return -1
+    require(value.isascii() and value.isdigit(), "Usa Intro, 0 o un número positivo.")
     return int(value)
+
+
+def describe(limit):
+    if limit < 0:
+        return "avisos por relevancia sin cupo diario"
+    return "pausa de avisos" if not limit else "hasta " + str(limit) + " avisos al día"
 
 
 def manage(ip, state):
@@ -302,8 +310,8 @@ def manage(ip, state):
         if action == "2":
             limit = daily() if state.get("tested") else state["daily_limit"]
             require(state.get("tested"), "Prueba y confirma antes el sonido en ambos sentidos.")
-            confirm("Programar " + str(limit) + " intentos diarios como máximo a " + state["owner"] +
-                    " entre las 10 y las 20 de Canarias. Solo lotes nuevos. Coste adicional previsto 0.")
+            confirm("Programar " + describe(limit) + " para " + state["owner"] +
+                    " entre las 10 y las 20 de Canarias. Pausa de una hora. Coste adicional previsto 0.")
             ssh(ip, "cd ~/atlas-in && sudo -n python3 sip/manage.py " + str(limit), live=True)
             state["daily_limit"] = limit
             save(state)
@@ -319,8 +327,8 @@ def manage(ip, state):
             if input("¿Has contestado con el iPhone bloqueado y oído audio en ambos sentidos? [s/N] ").lower() == "s":
                 state["tested"] = True
                 save(state)
-                if state["daily_limit"] and input("¿Activar hasta " + str(state["daily_limit"]) +
-                        " intentos diarios a " + state["owner"] + " de 10 a 20, hora canaria? [s/N] ").lower() == "s":
+                if state["daily_limit"] and input("¿Activar " + describe(state["daily_limit"]) +
+                        " para " + state["owner"] + " de 10 a 20 con una hora de pausa? [s/N] ").lower() == "s":
                     ssh(ip, "cd ~/atlas-in && sudo -n python3 sip/manage.py " + str(state["daily_limit"]), live=True)
 
 
@@ -358,7 +366,8 @@ def main():
         print("Usa solo cuentas nuevas gratuitas sin otras cargas. No se puede verificar la factura del proveedor.")
         print("Oracle", region(), "·", state["name"], "· A1 Flex 1 OCPU, 4 GB, 50 GB, IPv4.")
         print("Red propia, SSH desde tu Cloud Shell y UDP 10000–10009 para audio. Asterisk y Piper en la VM.")
-        print("Worker público con API protegida, KV y seis consultas diarias al registro. Coste previsto 0 en Free.")
+        print("Worker público con API protegida, KV y consultas horarias durante el día. Coste previsto 0 en Free.")
+        print("La VM quedará escuchando llamadas de", state["owner"], "a", state["caller"], "a cualquier hora.")
         print("Solo se llamará a", state["owner"], "si autorizas una prueba o el horario. Audio procesado en Cloudflare.")
         confirm("Confirma que las dos cuentas son Free, dispones de esas cuotas y autorizas este despliegue.")
         save(state)

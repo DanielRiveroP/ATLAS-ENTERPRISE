@@ -1,6 +1,6 @@
 # ATLAS en el iPhone con el PC apagado
 
-Esta guía configura el Worker que comparten Safari y el [piloto de llamadas con Linphone](SIP.md). El piloto añade una VM aparte. Para usarlo despliega la versión que incluye `/pending`. La respuesta autenticada de esa ruta solo contiene la fecha del último lote nuevo detectado por el disparador diario.
+Esta guía configura el Worker que comparten Safari y el [piloto de llamadas con Linphone](SIP.md). El piloto añade una VM aparte. Para usarlo despliega la versión que incluye `/pending`. La respuesta autenticada indica la fecha y el identificador del último lote relevante. La instalación asistida de [CASA.md](CASA.md) configura revisiones horarias.
 
 Para esta modalidad solo necesitas un navegador, una cuenta de Cloudflare Workers **Free** y, si quieres avisos, ntfy en el iPhone. No conectes facturación ni cambies a Workers Paid. La [cuota gratuita de IA](https://developers.cloudflare.com/workers-ai/platform/pricing/) se renueva a diario. También hay [límites de tiempo de CPU y operaciones](https://developers.cloudflare.com/workers/platform/limits/). El servicio puede interrumpirse al alcanzar los límites.
 

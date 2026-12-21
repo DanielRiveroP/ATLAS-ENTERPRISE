@@ -1,6 +1,6 @@
 # Llamada de ATLAS al iPhone bloqueado
 
-Estos pasos son la ruta manual con un intento automático diario predeterminado. Para una instalación nueva desde un único archivo y para ajustar el límite de llamadas sigue [CASA.md](CASA.md). Elige una de las dos rutas.
+Estos pasos son la ruta manual con un intento automático diario predeterminado. Para llamar a ATLAS desde el iPhone y usar el modo por relevancia sin cupo, consulta [CASA.md](CASA.md). Elige una de las dos rutas.
 
 **Piloto personal por Internet.** La parte de código está preparada. El registro con Linphone, la ruta de audio de la VM, el iPhone bloqueado y el coche requieren una prueba real. Empieza por el paso 1 antes de dedicar tiempo a la nube.
 
@@ -14,7 +14,7 @@ Estos pasos son la ruta manual con un intento automático diario predeterminado.
 
 Sigue [NUBE.md](NUBE.md) con el archivo **ATLAS-Nube.txt de esta versión**. Si ya tenías el Worker, vuelve a desplegar su código para añadir la ruta autenticada /pending. Mantén RADAR, AI, ATLAS_KEY y el disparador diario `0 11 * * *` en UTC. TOPIC y ntfy son opcionales. Omite TOPIC si solo quieres llamadas.
 
-- El Worker procesa el registro de Canarias. Cuando encuentra nombres nuevos deja una marca con la fecha. La VM solo consulta la fecha y llama a una dirección fija. La primera actualización programada puede contar todo el catálogo inicial. No habrá llamadas sin novedades.
+- El Worker usa la primera actualización programada como referencia y marca los lotes que cumplan el criterio de relevancia. La VM consulta fecha e identificador y llama a una dirección fija. No habrá llamadas automáticas sin novedades.
 - La voz del iPhone viaja por Linphone y Asterisk hasta la VM. Las frases se envían a Cloudflare para transcripción e IA. Piper en la VM genera la respuesta. Esta ruta no depende del navegador ni de un ordenador en casa. No usa números de teléfono, WhatsApp, Notion ni herramientas de publicación. La calidad del canal de telefonía de 8 kHz será inferior a la de la voz local. No compartas datos sensibles. El proveedor puede conservar metadatos de llamada y el servidor puede registrar eventos de telefonía.
 - Mantén [Workers Free](https://developers.cloudflare.com/workers-ai/platform/pricing/). La cuota diaria es limitada. Sin cuota, el diálogo puede interrumpirse.
 
