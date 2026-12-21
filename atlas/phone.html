@@ -19,6 +19,7 @@ h1{font-size:22px;font-weight:500}#reply{min-height:90px}button{width:100%;paddi
 <button id="start">Responder</button><button id="cut" hidden>Interrumpir</button>
 <button id="end" hidden>Colgar</button>
 <label><input type="checkbox" id="auto" checked> Interrumpir con mi voz</label>
+<a id="radar" href="/radar" hidden style="color:#67e8cf">Radar25 · Rentabilidad</a>
 <small>Usa auriculares para evitar el eco. El audio se procesa en tu PC.</small></main>
 <script>
 const el=id=>document.getElementById(id), state=t=>el('state').textContent=t;
@@ -27,6 +28,7 @@ if(!cloud&&location.hash.length>1){
  localStorage.setItem('atlas',location.hash.slice(1));history.replaceState(null,'','/');
 }
 let token=localStorage.getItem('atlas'),historyTurns=[],position=0,leadId=null;
+if(cloud)el('radar').hidden=false;
 if(cloud&&!token)el('secret').hidden=false;
 let ctx,mic,node,player,session='',generation=0,controller,busy=false;
 let chunks=[],pre=[],speaking=false,quiet=0,loud=0;

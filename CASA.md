@@ -39,6 +39,16 @@ Entre las 10 y las 20 de Canarias la VM consulta cada 15 minutos el lote relevan
 
 Las llamadas SIP activas no tienen un corte por duración en ATLAS. Di «cuelga» o termina desde Linphone. Tras tres minutos de silencio ATLAS pregunta si sigues ahí y espera un minuto más. Las respuestas y el tiempo de procesamiento no cuentan como silencio. El contexto conserva los últimos ocho turnos con longitud limitada. La conversación puede interrumpirse si falla la cobertura, el proveedor o la cuota gratuita de IA, compartida entre evaluación, voz y conversación.
 
+## Radar25
+
+En una instalación nueva ya viene incluido. Si utilizaste una versión anterior del asistente, sube el archivo actualizado a la misma cuenta y ejecuta `python3 ATLAS.pyz`. La opción **6** sustituye el Worker y su horario, mantiene la clave y reutiliza KV. Requiere el token de Cloudflare. Antes copia los ajustes manuales que quieras restaurar. La opción **5** muestra la URL de `/radar` y permite consultar la clave privada. Evita compartir la pantalla o el historial de la terminal. La página guarda la clave en el navegador hasta que pulses Salir.
+
+1. Selecciona una empresa. La prioridad de la IA indica a quién investigar. El panel compara otros nombres registrados por actividad en Tenerife. Las categorías pueden solaparse. Contrasta también las alternativas de software enlazadas.
+2. Verifica la web candidata. Se parte de 19 dominios asociados por nombre. Para ampliar la lista configura en el Worker la variable de texto `ATLAS_SITES` con un objeto JSON como `{"Nombre comercial":"www.example.org"}`. Solo usa dominios públicos confirmados. Cada ciclo programado revisa hasta dos portadas HTTPS tras consultar robots.txt. Lee hasta 240 KB, sin ejecutar JavaScript ni seguir redirecciones. Repite a los siete días o a los dos si falló. Una web sin lectura queda pendiente.
+3. Contrasta el último mes común de viajeros hoteleros de Tenerife con el mismo mes del año anterior en la [tabla 2039 del INE](https://ine.es/jaxiT3/Tabla.htm?t=2039). El Worker consulta una vez al día y conserva el último dato válido con su fecha. Esto no mide las reservas de una empresa ni su intención de compra.
+4. Elige un servicio y ajusta precio, horas, costes e interés tras entrevistar al negocio. Cambiar de servicio carga ejemplos para precio, horas y gastos directos. El resultado si vendes resta entrega y captación. El valor esperado multiplica el margen de entrega por tu probabilidad de cierre y resta el coste de captación de cada intento. Deja el porcentaje vacío si lo desconoces. Impuestos y costes fijos quedan fuera.
+5. Guarda antes de cambiar de empresa. KV conserva tus supuestos y puede tardar en propagarlos. La IA recibe señales resumidas y supuestos en los ciclos de evaluación. Un rechazo, un resultado al vender no positivo o un valor esperado no positivo bloquean el aviso. Una petición de presupuesto puede motivar una nueva evaluación prioritaria. Prueba «web», «competencia», «demanda» y «¿cuánto ganaría?» en la conversación.
+
 ## Límites, privacidad y recuperación
 
 - La red de la VM permite SSH desde la IP de salida de Cloud Shell y UDP 10000–10009 para audio. La VM A1 Flex usa 1 OCPU, 4 GB de RAM, IPv4 pública y 50 GB de disco. Oracle puede no tener capacidad o retirar máquinas ociosas. Si no hay A1 disponible, el instalador no busca una alternativa de pago.
