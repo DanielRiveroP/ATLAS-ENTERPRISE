@@ -15,6 +15,29 @@ from sip.prepare import profile, dialplan, SERVICE
 
 
 class SipTest(unittest.TestCase):
+    def test_daily_report_separate_from_priority(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for month in (1, 7):
+                now = datetime(2027, month, 5, 16)
+                day = now.date().isoformat()
+                batch = {"date": day, "event": 1}
+                self.assertIsNone(sip.daily_slot(folder, now, 0))
+                self.assertIsNone(sip.daily_slot(folder, now.replace(hour=15), -1))
+                self.assertIsNone(sip.slot(folder, now.replace(hour=15), batch, -1))
+                self.assertTrue(sip.reserve(folder, day + "-1"))
+                marker = sip.daily_slot(folder, now, 1)
+                self.assertEqual(marker, "brief-" + day)
+                self.assertTrue(sip.reserve(folder, marker))
+                self.assertIsNone(sip.daily_slot(folder, now.replace(minute=15), -1))
+                self.assertIsNone(sip.slot(folder, now, batch, -1))
+
+    def test_brief_offline(self):
+        voice = sip.Voice({})
+        with patch.object(sip, "post", side_effect=OSError), patch.object(voice, "speak") as speak:
+            voice.briefing()
+            self.assertIn("pendiente", speak.call_args.args[0])
+
     def test_owner_route(self):
         config = {"caller":"mybot", "owner":"user.one", "incoming_id":str(uuid4())}
         route = dialplan(config)

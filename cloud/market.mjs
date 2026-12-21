@@ -183,12 +183,15 @@ function attach(leads,context,settings){
  for(const l of leads){
   const site=context.sites[l.id], params=inputs(l,site,settings[l.id]);
   const peers=rivals(l,stats,site);
-  l.market={peers,params,custom:!!settings[l.id],signals:site?.signals||null,presence:presence(l.id,context,settings)};
+  const r=context.search?.rows?.[l.id];
+  const audit=r?.deep?{date:r.date,conflict:r.conflict,matched:r.matches,pages:r.pages.length,
+   indications:r.conflict?[]:['booking','prices','contact','terms'].filter(k=>r.pages.some(p=>p[k]))}:null;
+  l.market={peers,params,custom:!!settings[l.id],signals:site?.signals||null,presence:presence(l.id,context,settings),audit};
  }
 }
 function facts(l,tourism){
  const m=l.market,x=m.params,c=economics(x);
- return {presencia:presenceLabels[m.presence],portada:m.signals,otras_marcas:m.peers,viajeros_hotel_isla:tourism?{mes:tourism.period,variacion_pct:tourism.yoy}:null,
+ return {extractos_sin_verificar:m.audit,presencia:presenceLabels[m.presence],portada:m.signals,otras_marcas:m.peers,viajeros_hotel_isla:tourism?{mes:tourism.period,variacion_pct:tourism.yoy}:null,
   interes_declarado:INTEREST[x.interest],propuesta:PRODUCTS[x.product].title,escenario_eur_si_vendo:c.won,
   cierre_equilibrio_pct:c.breakRate,valor_esperado_supuestos:c.expected};
 }

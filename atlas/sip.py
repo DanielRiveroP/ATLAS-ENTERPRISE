@@ -61,16 +61,27 @@ def reserve(folder, date):
         return False
 
 
+def daily_slot(folder, now, limit):
+    """Local Canary time. Retry preparation within the hour, never redial."""
+    if limit == 0 or now.hour != 16:
+        return None
+    marker = "brief-" + now.date().isoformat()
+    return None if (folder / ("attempt-" + marker)).exists() else marker
+
+
 def slot(folder, now, batch, limit):
     """Reserve at most one call per fresh batch. Keep old daily markers valid."""
     day = now.date().isoformat()
-    if not due(now, batch.get("date"), None) or limit == 0:
+    if not due(now, batch.get("date"), None) or limit == 0 or now.hour in (15, 16):
         return None
     event = batch.get("event")
     if event is not None and (type(event) is not int or not 0 < event < 10**14):
         return None
     marker = day if event is None else f"{day}-{event}"
     attempts = list(folder.glob("attempt-" + day + "*"))
+    brief = folder / ("attempt-brief-" + day)
+    if brief.exists() and now.timestamp() - brief.stat().st_mtime < 3600:
+        return None
     if (limit > 0 and len(attempts) >= limit) or (folder / ("attempt-" + marker)).exists():
         return None
     if any(now.timestamp() - p.stat().st_mtime < 3600 for p in attempts):
@@ -137,6 +148,18 @@ class Voice:
         self.position = data.get("position", 0)
         self.lead_id = data.get("leadId")
         self.history = (self.history + [[data.get("heard", ""), text]])[-8:]
+        return self.speak(text)
+
+    def briefing(self):
+        try:
+            data = post(self.config, "brief", {})
+            text = data["text"][:440]
+            if not isinstance(text, str) or not text:
+                raise ValueError()
+            self.lead_id = data.get("leadId")
+            self.history = [["Informe de las cuatro", text]]
+        except (KeyError, TypeError, OSError, ValueError, RuntimeError, http.client.HTTPException):
+            text = "Son las cuatro. No he podido consultar el radar. El informe queda pendiente."
         return self.speak(text)
 
     def speak(self, text):
@@ -327,18 +350,22 @@ def main():
         limit = config.get("daily_limit", 1)
         if not limit or not due(now, today, None):
             return
-        batch = post(config, "pending", {})
-        marker = slot(STATE, now, batch, limit)
-        event = batch.get("event")
-        if not marker or not event:
-            return
+        marker = daily_slot(STATE, now, limit)
+        if not marker:
+            if now.hour in (15, 16):
+                return
+            batch = post(config, "pending", {})
+            marker = slot(STATE, now, batch, limit)
+            event = batch.get("event")
+            if not marker or not event:
+                return
     elif action == "check":
         if "date" not in post(config, "pending", {}):
             raise RuntimeError("Actualiza el Worker de ATLAS antes de probar.")
     if action == "test" and input("Llamar a tu cuenta " + config["owner"] + ". Escribe LLAMAR > ") != "LLAMAR":
         return
     voice = Voice(config)
-    greeting = voice.turn(event=event)
+    greeting = voice.briefing() if marker and event is None else voice.turn(event=event)
     if not greeting:
         raise RuntimeError("Sin locución inicial. No se marca.")
     if action == "check":

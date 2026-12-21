@@ -83,13 +83,23 @@ function render(d){
  options('pick',d.list.filter(r=>!$('filter').value||r[3]===$('filter').value).sort((a,b)=>(b[2]??-1)-(a[2]??-1)).map(([k,t,s])=>[k,(s??'…')+' · '+t]),d.id);
  $('web').value=d.x.web||'auto';
  const p=d.progress;
- put('coverage',p.searched+' de '+d.list.length+' con búsqueda · '+p.used+'/800 consultas reservadas este mes · '+({pending:'Esperando al primer ciclo',disabled:'Falta clave de Tavily',running:'En curso',budget:'Cupo mensual alcanzado',retry:'Reintento pendiente',done:'Sin búsquedas pendientes'}[p.status]||p.status));
+ put('coverage',p.searched+' de '+d.list.length+' con búsqueda · '+p.used+'/800 consultas reservadas este mes · '+({pending:'Esperando al primer ciclo',disabled:'Falta clave de Tavily',running:'En curso',daily:'Lote diario completado',budget:'Cupo mensual alcanzado',retry:'Reintento pendiente',done:'Sin búsquedas pendientes'}[p.status]||p.status));
  put('presence',labels[d.presence]);
  const r=d.found;
  put('results',r?.passes?'Tavily · '+r.date+' · '+r.passes+' consulta(s). ':'');
  if(r?.web){
   link('results',new URL(r.web.url).hostname,r.web.url);
   $('results').append(' Indicios en el extracto · '+([r.web.booking?'reservas':'',r.web.prices?'precios':''].filter(Boolean).join(', ')||'ninguno')+'. ');
+ }
+ if(r?.failed)$('results').append(' Falló la revisión del '+r.failed+'. ');
+ if(r?.deep){
+  $('results').append(' Coincidencias de dominio en búsquedas generales · '+r.matches+'/2. ');
+  if(r.conflict)$('results').append('Identidad sin resolver. Comprobar '+(r.domains.join(', ')||'el nombre registrado')+'. ');
+  for(const page of r.pages){
+   $('results').append(document.createElement('br'));
+   link('results',new URL(page.url).pathname,page.url);
+   $('results').append([page.booking?'reservas':'',page.prices?'precios':'',page.contact?'contacto':'',page.terms?'cancelación':''].filter(Boolean).join(' · ')||'Sin indicios en el extracto');
+  }
  }
  if(r?.social)link('results','Posible perfil social',r.social.url);
  put('name',d.name);put('reason',d.activities.join(' / ')+' · '+(d.review?'Hipótesis de IA del '+d.review.date+' · '+d.review.reason:'Evaluación de IA pendiente'));

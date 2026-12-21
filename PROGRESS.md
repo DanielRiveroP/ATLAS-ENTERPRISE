@@ -1,5 +1,11 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Informe diario y revisión escalonada
+
+- Informe protegido con datos disponibles al consultar, recuento diario y acumulado. El temporizador SIP activo reserva un intento separado a las 16:00 de Canarias. La opción 6 también actualiza el módulo SIP de salida.
+- Ocho fichas al día como máximo. Dos búsquedas de identidad y una tercera de contraste, con comprobación de dominios e indicios por página. Revisión tras 28 días.
+- 78 pruebas Python y pruebas Node de conversación, mercado, alertas y búsqueda. Con datos simulados, 219 nombres requirieron 657 consultas en 28 días. Queda validar los proveedores, la puntualidad y la cobertura real.
+
 ## 21 de diciembre de 2026 · Búsqueda web por nombre comercial
 
 - Búsqueda básica opcional de Tavily para todo el registro, contraste de casos sin dominio, filtros de prospección y confirmación personal. Resultados externos separados de la lectura directa de portadas.

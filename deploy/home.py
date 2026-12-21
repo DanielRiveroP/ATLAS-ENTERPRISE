@@ -316,14 +316,17 @@ def manage(ip, state):
                 print(state["secret"])
             continue
         if action == "6":
-            confirm("Reemplazar el Worker y su horario conservando KV y clave. Se perderán ajustes manuales como TOPIC o ATLAS_SITES.")
+            confirm("Actualizar Worker y módulo SIP con informe diario a las 16:00 canarias si el horario está activo. Mantiene KV y clave. Se perderán ajustes manuales como TOPIC o ATLAS_SITES.")
             cf = Cloudflare(state["account"], getpass.getpass("Token API de Cloudflare > ").strip())
             domain = cf.check()
             require(domain and state["name"] + "." + domain.get("subdomain", "") + ".workers.dev" == state["host"]
                     and state.get("kv"), "Comprueba la cuenta, el dominio y KV.")
             cf.tavily = search_key()
             cf.deploy(state, domain)
-            print("Worker actualizado. Usa 5 para entrar en Radar25.")
+            ssh(ip, "umask 077; mkdir -p ~/atlas-in && tar xzf - -C ~/atlas-in atlas/sip.py && "
+                "sudo -n install -m 644 ~/atlas-in/atlas/sip.py /opt/atlas/atlas/sip.py.new && "
+                "sudo -n mv /opt/atlas/atlas/sip.py.new /opt/atlas/atlas/sip.py", asset("payload.tar.gz"))
+            print("Worker y llamadas salientes actualizados. Usa 5 para entrar en Radar25.")
             continue
         if action in ("", "0"):
             return
@@ -337,7 +340,7 @@ def manage(ip, state):
             limit = daily() if state.get("tested") else state["daily_limit"]
             require(state.get("tested"), "Prueba y confirma antes el sonido en ambos sentidos.")
             confirm("Programar " + describe(limit) + " para " + state["owner"] +
-                    " entre las 10 y las 20 de Canarias. Pausa de una hora. Coste adicional previsto 0.")
+                    " entre las 10 y las 20 de Canarias. Si está activo, incluye un informe adicional diario a las 16:00.")
             ssh(ip, "cd ~/atlas-in && sudo -n python3 sip/manage.py " + str(limit), live=True)
             state["daily_limit"] = limit
             save(state)
@@ -354,7 +357,7 @@ def manage(ip, state):
                 state["tested"] = True
                 save(state)
                 if state["daily_limit"] and input("¿Activar " + describe(state["daily_limit"]) +
-                        " para " + state["owner"] + " de 10 a 20 con una hora de pausa? [s/N] ").lower() == "s":
+                        " para " + state["owner"] + " de 10 a 20 e informe diario adicional a las 16:00 canarias? [s/N] ").lower() == "s":
                     ssh(ip, "cd ~/atlas-in && sudo -n python3 sip/manage.py " + str(state["daily_limit"]), live=True)
 
 
