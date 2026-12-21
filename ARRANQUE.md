@@ -1,5 +1,24 @@
 # ATLAS en casa
 
+## Voz de España con Piper en Windows x64
+
+1. Si ya tienes el repositorio en tu PC, abre PowerShell en esa carpeta y ejecuta `git switch main` y `git pull --ff-only origin main`. Conserva la carpeta privada `data` con los modelos y la base de datos. Una descarga nueva de GitHub no trae esos archivos.
+2. Usa Python de 64 bits, preferiblemente 3.12 o 3.13. En tu equipo personal abre **VOZ-ATLAS.cmd**. La primera vez pulsa **S** si quieres instalar [Piper 1.9.2](https://pypi.org/project/piper-tts/1.9.2/) dentro de `data/voz-env` y descargar [es_ES-davefx-medium](https://huggingface.co/rhasspy/piper-voices/blob/main/es/es_ES/davefx/medium/MODEL_CARD) en `data/voices`. Piper usa CPU y reproduce las respuestas desde memoria. Los siguientes arranques reutilizan la instalación. **ATLAS.cmd** mantiene la voz del sistema.
+3. Pulsa **V** e Intro para escuchar una frase sin micrófono. Pulsa **1** para revisar los motores. El reconocimiento sigue dependiendo de Windows o Vosk. Si usas Vosk con este lanzador, instala los paquetes opcionales del apartado de sonido con `.\data\voz-env\Scripts\python.exe -m pip install vosk sounddevice` en la carpeta del proyecto.
+4. Pulsa **8**, espera a que aparezca «Escuchando…» y di «ATLAS, dame el resumen». Para probar Radar25, actualiza primero con **2**. Di «dame el informe breve» y responde «la página» o «la promoción». Es una recomendación preliminar basada en el tipo de actividad. El informe breve omite nombres y URLs. Otras consultas sí pueden leerlos en voz alta. El diálogo no encarga, publica ni inicia llamadas.
+5. Para conversar libremente usa **9**. Si tu Ollama portátil ya está en el proyecto, abre otra ventana de PowerShell en la raíz y ejecuta el bloque siguiente solo si Ollama está apagado. Deja esa ventana abierta y vuelve a comprobar **9**.
+
+```powershell
+$env:OLLAMA_HOST = '127.0.0.1:11434'
+$env:OLLAMA_NO_CLOUD = '1'
+$env:OLLAMA_NUM_PARALLEL = '1'
+$env:OLLAMA_MAX_LOADED_MODELS = '1'
+$env:OLLAMA_MODELS = Join-Path (Get-Location) 'data\runtime\models'
+& .\data\runtime\ollama-v0.40.23\ollama.exe serve
+```
+
+Si no tienes esa ruta, consulta «IA y sonido opcionales» más abajo. El lanzador de voz no instala Ollama.
+
 ## Primera sesión en Windows
 
 1. Extrae el ZIP en una carpeta privada. Con Python 3.11 o posterior y SQLite 3.37 o posterior, abre **ATLAS.cmd**. También puedes ejecutar `python -m atlas desk` desde la raíz. El menú no instala nada ni inicia servicios.
