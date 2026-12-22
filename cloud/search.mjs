@@ -11,8 +11,8 @@ function presence(id,market,settings){
  return found.social?'social':'missing';
 }
 function resultFor(l,results){
- const out={},brand=l.id.replace(/ /g,'');
- const words=l.id.split(' ').filter(w=>w.length>=4&&!/^(tenerife|canarias|spain|teneriffa|islas|canary|islands|club|centro)$/.test(w));
+ const label=normalize(l.name),out={},brand=label.replace(/ /g,'');
+ const words=label.split(' ').filter(w=>w.length>=4&&!/^(tenerife|canarias|spain|teneriffa|islas|canary|islands|club|centro)$/.test(w));
  for(const item of results){
   if(typeof item?.url!=='string'||item.url.length>600)continue;
   let u;try{u=new URL(item.url)}catch{continue}
@@ -24,7 +24,8 @@ function resultFor(l,results){
   const snippet=String(item.content||'').slice(0,1600);
   const title=normalize(String(item.title||'').slice(0,200)+ ' '+u.pathname).replace(/ /g,'');
   const domain=normalize(host.split('.').slice(0,-1).join(' ')).replace(/ /g,'');
-  const local=/tenerife|teneriffa/i.test(host+title+snippet);
+  const place=normalize(host+' '+title+' '+snippet).replace(/ /g,'');
+  const local=place.includes(normalize(l.island||'Tenerife').replace(/ /g,''))||((l.island||'Tenerife')==='Tenerife'&&place.includes('teneriffa'));
   const exact=brand.length>=5&&domain.includes(brand);
   if(!local||!(exact||brand.length>=4&&title.includes(brand)&&
     (social||words.some(w=>domain.includes(w)))))continue;
@@ -71,11 +72,17 @@ async function discover(env,leads,date){
   day:date,attempts:prior.day===date?prior.attempts:0};
  if(!env.TAVILY_KEY)return state;
  const now=Date.parse(date);
+ if(prior.day!==date){
+  const active=new Set(leads.map(l=>l.id));
+  for(const [id,r] of Object.entries(state.rows)){
+   if(!active.has(id)&&now-Date.parse(r.date||r.failed)>=90*86400000)delete state.rows[id];
+  }
+ }
  const queue=leads.filter(l=>{
   const r=state.rows[l.id];
   return r?.failed!==date&&(!r?.deep||now-Date.parse(r.date)>=28*86400000);
  }).sort((a,b)=>(state.rows[a.id]?.date||'').localeCompare(state.rows[b.id]?.date||''));
- const l=queue[0];
+ const l=choose(queue,state);
  if(!l||state.attempts>=8||state.used+3>800){
   state.status=!l?'done':state.attempts>=8?'daily':'budget';
   return state;
@@ -86,13 +93,14 @@ async function discover(env,leads,date){
  const start=Date.now();
  const previous=state.rows[l.id]||{};
  try{
-  const a=await lookup(env,'"'+l.name.replace(/"/g,'')+'" Tenerife sitio web oficial');
-  const b=await lookup(env,l.name+' '+l.activities.join(' ')+' Tenerife reservas contacto');
+  const place=[l.town,l.island||'Tenerife'].filter(Boolean).join(' ');
+  const a=await lookup(env,'"'+l.name.replace(/"/g,'')+'" '+place+' sitio web oficial');
+  const b=await lookup(env,l.name+' '+l.activities.join(' ')+' '+place+' reservas contacto');
   const matches=[resultFor(l,a),resultFor(l,b)];
   const first=matches.find(m=>m.web)?.web;
   const host=directory(env)[l.id]||(first&&domainOf(first));
-  const c=await lookup(env,host?'Tenerife reservar precios contacto política de cancelación':
-   l.name+' Tenerife tours booking official website Instagram',host);
+  const c=await lookup(env,host?place+(l.feed>=2?' carta menú mesas precios teléfono reservas':' reservar precios contacto política de cancelación'):
+   l.name+' '+place+' '+l.activity+' official website Instagram',host);
   matches.push(resultFor(l,c));
   const links=matches.map(m=>m.web).filter(Boolean);
   const web=links.find(w=>w.exact)||links[0];
@@ -126,9 +134,10 @@ function briefing(batch,settings,date){
   .sort((a,b)=>(b.review?.score??-1)-(a.review?.score??-1))[0];
  const status=batch.date!==date?'Últimos datos del '+batch.date+'. ':search?.status==='disabled'?'Falta activar el buscador. ':
   search?.status==='budget'?'Cuota mensual reservada. ':'';
+ const added=leads.filter(l=>l.added===date).length;
  const summary=today.length?'Hoy revisé '+today.length+' empresas. '+count('candidate')+' con web candidata, '+count('social')+
   ' solo con redes localizadas, '+count('missing')+' sin web localizada y '+count('review')+' con dudas de identidad. '+
   (count('none')||count('yes')?'Confirmaste '+count('none')+' sin web y '+count('yes')+' con web. ':''):'Hoy aún no hay nuevas revisiones completas. ';
- return {leadId:focus?.id,text:'Buenas tardes. '+status+summary+(problems?problems+' pendientes por errores. ':'')+
-  'Llevo '+done.length+' de '+leads.length+' fichas revisadas. '+(focus?'Revisaría '+focus.name.slice(0,55)+'. Pregúntame por su web o su competencia.':'¿Quieres repasar el radar?')};
+ return {leadId:focus?.id,text:'Buenas tardes. '+status+(added?'Incorporé '+added+' fichas de Canarias. ':'')+summary+(problems?problems+' pendientes por errores. ':'')+
+  'En cartera, '+done.length+' de '+leads.length+' revisadas. '+(focus?'Revisaría '+focus.name.slice(0,45)+' en '+(focus.island||'Tenerife')+'.':'¿Quieres repasar el radar?')};
 }

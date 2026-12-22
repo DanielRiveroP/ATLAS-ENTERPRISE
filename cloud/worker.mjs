@@ -22,7 +22,7 @@ function parse(csv){
   if(!m)continue;
   const name=(m[2]||m[3]||'').replace(/""/g,'"').trim(), id=normalize(name);
   if(!id||name==='_U'||name.length>250)continue;
-  if(!leads.has(id))leads.set(id,{id,name,activity:m[1],activities:[m[1]],refs:[]});
+  if(!leads.has(id))leads.set(id,{id,name,island:'Tenerife',sector:ACTIVE,activity:m[1],activities:[m[1]],refs:[]});
   else if(!leads.get(id).activities.includes(m[1]))leads.get(id).activities.push(m[1]);
   const ref=line.slice(0,line.indexOf(';'));
   if(!leads.get(id).refs.includes(ref))leads.get(id).refs.push(ref);
@@ -54,7 +54,7 @@ async function evaluate(env,leads,old,date,marketData){
   const expired=Date.parse(date)-Date.parse(prev?.review?.date)>=30*86400000;
   if(same&&prev.review&&!expired){l.review=prev.review;continue}
   const interest=prev?.market?.params?.interest!==l.market.params.interest&&l.market.params.interest==='requested';
-  l.change=!old.baseline?'base':interest?'presupuesto':unchanged?(!prev.review&&prev.change||'base'):prev?.refs?'cambio':prev?'base':'alta';
+  l.change=!old.baseline?'base':interest?'presupuesto':unchanged?(!prev.review&&prev.change||'base'):prev?.refs?'cambio':prev||l.added?'base':'alta';
   l.before=same?(prev.before||[]):(prev?.activities||[]);
   l.tries=same?(prev.tries||0):0;
   queue.push(l);
@@ -63,12 +63,13 @@ async function evaluate(env,leads,old,date,marketData){
  const work=queue.sort((a,b)=>a.tries-b.tries||Number(a.change==='base')-Number(b.change==='base')).slice(0,8);
  if(!work.length)return;
  const evidence=work.map((l,index)=>({index,evento:l.change,actividades:l.activities,
-  anteriores:l.before,referencias:l.refs.length,...facts(l,marketData.tourism)}));
+  anteriores:l.before,referencias:l.refs.length,...facts(l,marketData.byIsland[l.island])}));
  for(const l of work)l.tries++;
  try{
   const out=await env.AI.run(MODEL,{temperature:0,max_tokens:1050,
    response_format:{type:'json_schema',json_schema:reviewSchema},messages:[
-    {role:'system',content:'Evalúa cada operador turístico de Tenerife por separado. Devuelve reviews, una por índice. '+
+    {role:'system',content:'Evalúa cada negocio canario por separado según su isla y sector. Devuelve reviews, una por índice. '+
+     'Los competidores son solo una muestra del radar. En restauración considera cartas, mesas y contacto. En hoteles considera reservas directas y comisiones. '+
      'Buscamos entrevistas sobre liquidaciones de agencias, reservas, disponibilidad o promoción. '+
      'Puntúa de 0 a 100 la prioridad de investigar, no la probabilidad de compra. Valora encaje, cambio concreto y utilidad de actuar hoy. '+
      'Elige call solo con 80 o más y una razón clara para interrumpir ahora, save si puede esperar, skip si no encaja. '+
@@ -105,20 +106,31 @@ function explain(l){
   ' Preguntaría esto. '+topics[r.topic];
 }
 async function scan(env,alert){
- const res=await fetch(registry,{redirect:'error'});
- if(!res.ok)throw Error('Registro');
- const leads=parse((await res.text()).replace(/^\uFEFF/,''));
  const old=await env.RADAR.get('batch','json')||{};
  const date=new Date().toISOString().slice(0,10);
- const marketData=await market(env,leads,old,date,alert);
+ let leads=[],baseDate=date;
+ try{
+  const res=await fetch(registry,{redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!res.ok)throw Error('Registro');
+  leads=parse((await res.text()).replace(/^\uFEFF/,''));
+ }catch{
+  baseDate=old.market?.baseDate||old.date||null;
+  leads=(old.leads||[]).filter(l=>!l.added).map(({id,name,activity,activities,refs})=>
+    ({id,name,activity,activities,refs,island:'Tenerife',sector:ACTIVE}));
+ }
  const settings=await env.RADAR.get('assumptions','json')||{};
+ const rotation=await expand(leads,old,date,alert,settings);
+ if(!leads.length)throw Error('Sin registros');
+ const marketData=await market(env,leads,old,date,alert);
+ marketData.baseDate=baseDate;
+ marketData.rotation=rotation;
  attach(leads,marketData,settings);
  if(alert)await evaluate(env,leads,old,date,marketData);
  const reviews=leads.filter(l=>l.review).sort((a,b)=>b.review.score-a.review.score);
  const important=reviews.find(l=>l.change&&l.change!=='base'&&l.review.decision==='call'&&l.review.score>=80&&profitable(l));
  const previous=leads.find(l=>l.id===old.selected&&l.review&&!l.change&&old.callDate===date&&profitable(l));
  const first=important||previous||reviews[0];
- const batch={leads:first?[first,...leads.filter(l=>l!==first)]:leads,market:marketData,date,baseline:!!(alert||old.baseline),
+ const batch={leads:first?[first,...leads.filter(l=>l!==first)]:leads,market:marketData,date,baseline:!!((alert&&baseDate===date)||old.baseline),
   selected:first?.id,callDate:important||previous?date:null,
   callEvent:important?Date.now():previous?old.callEvent:null,sent:old.sent};
  if(important&&old.sent!==date&&/^[a-zA-Z0-9_-]{32,64}$/.test(env.TOPIC||'')){
@@ -165,10 +177,10 @@ async function reply(env,path,input){
   return {heard,text:brief.text,position,leadId:brief.leadId||l.id};
  }
  if(/^(informe breve|dame el informe breve|siguiente|siguiente empresa)$/.test(s))
-  text='Tengo una empresa de '+activity+' para revisar. ¿Qué prefieres explorar primero, la página o la promoción?';
+  text='Tengo una ficha de '+activity+' en '+(l.island||'Tenerife')+'. ¿Qué prefieres explorar primero, la página o la promoción?';
  else if(/^(prioridad|evaluacion|por que me llamas|por que me has llamado|por que merece la pena|que prioridad tiene)$/.test(s))
   text='Para '+activity+'. '+explain(l);
- else if(/^(resumen|dame el resumen)$/.test(s))text='Tengo '+leads.length+' nombres comerciales en Tenerife. He evaluado '+leads.filter(i=>i.review).length+'. Falta confirmar sus necesidades.';
+ else if(/^(resumen|dame el resumen|que islas investigas|que sectores investigas)$/.test(s))text='Tengo '+leads.length+' fichas en '+new Set(leads.map(i=>i.island)).size+' islas. He evaluado '+leads.filter(i=>i.review).length+'. Sectores en el radar, '+[...new Set(leads.map(i=>i.sector))].join(', ')+'.';
  else if(/^(nombre|que empresa es|cual es la empresa)$/.test(s))text='Figura en el registro como '+l.name+'.';
  else if(/^(rentabilidad|cuanto ganaria|cuanto podria ganar|es rentable|margen|beneficio|que rentabilidad tiene)$/.test(s))
   text='Supuesto de '+PRODUCTS[x.product].title+' por '+x.price+' euros. Si cierras, quedarían '+c.won+' euros antes de impuestos y costes fijos.'+
@@ -176,13 +188,13 @@ async function reply(env,path,input){
    (c.expected===null?' Sin probabilidad de cierre validada.':' Con tu supuesto del '+x.close+' por ciento, el valor por intento sería de '+c.expected+' euros.');
  else if(/^(competencia|competidores|quien compite|que competencia tiene|analiza la competencia)$/.test(s)){
   const p=detail.peers[0];
-  text='En '+activity+' hay otros '+p.others+' nombres registrados en Tenerife.'+
+  text='Mi muestra de '+activity+' en '+(l.island||'Tenerife')+' incluye otras '+p.others+' fichas.'+
    (p.checked?' De '+p.checked+' portadas candidatas revisadas, '+p.booking+' muestran indicios de reserva.':' Aún no tengo una muestra web para comparar.')+
    ' '+detail.contrast;
  }
  else if(/^(demanda|hay demanda|que demanda hay|analiza la demanda)$/.test(s))
   text='Interés de esta empresa en tu oferta, '+INTEREST[x.interest]+'. '+
-   (t?'El INE registra '+t.total+' viajeros en hoteles de Tenerife en '+t.period+(t.yoy===null?'':', variación interanual de '+t.yoy+' por ciento')+'. Es contexto turístico.':'No tengo una serie completa del INE.');
+   (t?'El INE registra '+t.total+' viajeros en hoteles de '+detail.island+' en '+t.period+(t.yoy===null?'':', variación interanual de '+t.yoy+' por ciento')+'. Es contexto turístico.':'No tengo una serie completa del INE para esta isla.');
  else if(/^(sin web|empresas sin web|que empresas no tienen web|oportunidades web)$/.test(s)){
   const group=k=>leads.filter(i=>presence(i.id,batch.market,settings)===k);
   const confirmed=group('none'),potential=[...group('social'),...group('missing')];
@@ -241,7 +253,7 @@ export default {
      try{settings[l.id]=validateInputs(body.save)}catch{return new Response(null,{status:400})}
      await env.RADAR.put('assumptions',JSON.stringify(settings));
     }
-    return Response.json({...report(b,l,settings),list:b.leads.map(i=>[i.id,i.name,i.review?.score??null,presence(i.id,b.market,settings)])},{headers});
+    return Response.json({...report(b,l,settings),list:b.leads.map(i=>[i.id,i.name,i.review?.score??null,presence(i.id,b.market,settings),i.island||'Tenerife',i.sector||ACTIVE])},{headers});
    }
    if(path==='/pending'){
     const batch=await env.RADAR.get('batch','json');

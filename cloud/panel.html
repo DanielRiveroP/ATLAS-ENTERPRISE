@@ -19,6 +19,8 @@ strong{font-size:25px;display:block;color:#ffcf87}#status{position:sticky;top:0;
 <p id="status" role="status"></p>
 <main hidden id="app">
 <p id="coverage"></p>
+<details><summary>Exploración del día</summary><p id="checks"></p></details>
+<div class="grid"><label>Isla<select id="island"></select></label><label>Sector<select id="sector"></select></label></div>
 <label>Filtrar por presencia digital<select id="filter"></select></label>
 <label>Empresa · prioridad de investigación sobre 100<select id="pick"></select></label>
 <section><h2 id="presence"></h2><p id="results"></p><small>Los resultados del buscador son pistas. Antes de ofrecer una web, pregunta si ya tienen una o si trabajan solo con redes.</small></section>
@@ -38,7 +40,7 @@ strong{font-size:25px;display:block;color:#ffcf87}#status{position:sticky;top:0;
 <section><h2>Portada candidata</h2><div id="site"></div>
 <p id="contrast"></p>
 <small>Confirma que el dominio pertenece a la empresa. Un indicio no demuestra uso y una ausencia puede deberse a contenido dinámico.</small></section>
-<section><h2>Competencia en Tenerife</h2><div id="peers"></div><p id="others"></p>
+<section><h2 id="peertitle">Competencia en la muestra</h2><div id="peers"></div><p id="others"></p>
 <small>Otros nombres comerciales del registro por actividad. Pueden coincidir en varias categorías. La muestra web incluye solo portadas leídas.</small>
 <p id="tools">Alternativas de software para contrastar · </p></section>
 <section><h2>Demanda turística</h2><p id="tourism"></p>
@@ -76,11 +78,19 @@ function update(){
 function render(d){
  $('login').hidden=true;$('app').hidden=$('out').hidden=false;
  const options=(id,rows,v)=>{$(id).replaceChildren(...rows.map(([k,t])=>new Option(t,k)));$(id).value=v};
+ const current=d.list.find(r=>r[0]===d.id);
+ for(const [id,index,label] of [['island',4,'Todas las islas'],['sector',5,'Todos los sectores']]){
+  const v=$(id).value;
+  options(id,[['',label],...[...new Set(d.list.map(r=>r[index]))].sort().map(k=>[k,k])],v===current[index]?v:'');
+ }
+ const pool=d.list.filter(r=>(!$('island').value||$('island').value===r[4])&&(!$('sector').value||$('sector').value===r[5]));
+ put('checks',d.checks.map(c=>c.island+' · '+c.sector+' · '+c.state).join(' / ')||'Esperando el primer ciclo');
+ put('peertitle','Muestra de competencia en '+d.island);
  const f=$('filter').value;
  const labels=d.presenceLabels;
- const counts=Object.entries(labels).map(([k,t])=>[k,t+' · '+d.list.filter(r=>r[3]===k).length]);
- options('filter',[['','Todas · '+d.list.length],...counts],f===d.presence?f:'');
- options('pick',d.list.filter(r=>!$('filter').value||r[3]===$('filter').value).sort((a,b)=>(b[2]??-1)-(a[2]??-1)).map(([k,t,s])=>[k,(s??'…')+' · '+t]),d.id);
+ const counts=Object.entries(labels).map(([k,t])=>[k,t+' · '+pool.filter(r=>r[3]===k).length]);
+ options('filter',[['','Todas · '+pool.length],...counts],f===d.presence?f:'');
+ options('pick',pool.filter(r=>!$('filter').value||r[3]===$('filter').value).sort((a,b)=>(b[2]??-1)-(a[2]??-1)).map(([k,t,s,,isle])=>[k,(s??'…')+' · '+t+' · '+isle]),d.id);
  $('web').value=d.x.web||'auto';
  const p=d.progress;
  put('coverage',p.searched+' de '+d.list.length+' con búsqueda · '+p.used+'/800 consultas reservadas este mes · '+({pending:'Esperando al primer ciclo',disabled:'Falta clave de Tavily',running:'En curso',daily:'Lote diario completado',budget:'Cupo mensual alcanzado',retry:'Reintento pendiente',done:'Sin búsquedas pendientes'}[p.status]||p.status));
@@ -102,7 +112,7 @@ function render(d){
   }
  }
  if(r?.social)link('results','Posible perfil social',r.social.url);
- put('name',d.name);put('reason',d.activities.join(' / ')+' · '+(d.review?'Hipótesis de IA del '+d.review.date+' · '+d.review.reason:'Evaluación de IA pendiente'));
+ put('name',d.name);put('reason',[d.town,d.island,d.sector,d.activities.join(' / ')].filter(Boolean).join(' · ')+' · '+(d.review?'Hipótesis de IA del '+d.review.date+' · '+d.review.reason:'Evaluación de IA pendiente'));
  put('origin',d.custom?'Tus supuestos guardados. La IA los revisará en un próximo ciclo.':'Ejemplo editable. Ajusta horas y precio antes de decidir.');
  options('product',Object.entries(d.products).map(([k,v])=>[k,v.title]),d.x.product);
  for(const k of [...Object.keys(fields),'interest'])$(k).value=d.x[k]??'';
@@ -124,6 +134,7 @@ function render(d){
  }
  put('others','');for(const o of d.others){const b=document.createElement('button');b.textContent=o.name;b.onclick=()=>load(o.id);$('others').append(b,' ')}
  put('tools','Alternativas de software · ');for(const [title,url] of Object.entries(d.alternatives))link('tools',title,url);
+ $('tools').hidden=!Object.keys(d.alternatives).length;
  const t=d.tourism;
  put('tourism',t?t.period+' · '+t.total.toLocaleString('es-ES')+' viajeros'+(t.yoy===null?'':', '+t.yoy+' % interanual')+'. Consulta del '+t.checked+'.':'Serie del INE pendiente.');
  put('sources','');link('sources','INE · datos',d.source);link('sources','Registro · '+d.date,d.registry);
@@ -140,9 +151,9 @@ async function load(id,save){
 }
 $('out').onclick=()=>{localStorage.removeItem('atlas');location.reload()};
 $('login').onsubmit=e=>{e.preventDefault();token=$('key').value.trim();$('key').value='';load()};
-$('filter').onchange=e=>{
- const first=data.list.find(r=>!e.target.value||r[3]===e.target.value);
- if(first)load(first[0]);else{e.target.value='';render(data);put('status','No hay empresas en esa categoría.')}
+for(const id of ['filter','island','sector'])$(id).onchange=e=>{
+ const first=data.list.find(r=>['filter','island','sector'].every((k,i)=>!$(k).value||$(k).value===r[i+3]));
+ if(first)load(first[0]);else{e.target.value='';render(data);put('status','No hay fichas con esa combinación.')}
 };
 $('pick').onchange=e=>load(e.target.value);
 $('product').onchange=e=>{for(const k of ['price','hours','direct'])$(k).value=data.products[e.target.value][k];update()};
