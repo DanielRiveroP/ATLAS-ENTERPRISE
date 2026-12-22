@@ -43,6 +43,16 @@ Las llamadas SIP activas no tienen un corte por duración en ATLAS. Di «cuelga�
 
 ## Radar25
 
+### Expansión por Canarias
+
+El instalador incluye la expansión. Si ya tienes una instalación, ejecuta la versión nueva en la misma cuenta y elige **6**. Vuelve a introducir la clave de Tavily para mantener la búsqueda web. Se reemplazan los ajustes manuales del Worker y su horario. Conserva antes cualquier personalización.
+
+El primer ciclo programado del día consulta cuatro grupos del Gobierno de Canarias. Usa [turismo activo](https://datos.canarias.es/catalogos/general/dataset/actividades-de-turismo-activo-inscritas-en-el-registro-general-turistico-de-canarias), [hoteles](https://datos.canarias.es/catalogos/general/dataset/establecimientos-hoteleros-inscritos-en-el-registro-general-turistico-de-canarias) y [restauración](https://datos.canarias.es/catalogos/general/dataset/establecimientos-de-restauracion-inscritos-en-el-registro-general-turistico-de-canarias), separando restaurantes de bares y cafeterías. Cada grupo cambia de isla cada día entre Tenerife, Gran Canaria, Lanzarote, Fuerteventura, La Palma, La Gomera y El Hierro. Una vuelta de siete días consulta las 28 combinaciones. Cada consulta examina hasta 16 filas desde la posición guardada y añade como máximo una ficha. Al llegar al final vuelve al principio. Una fuente caída conserva su posición.
+
+La cartera mantiene el grupo inicial de Tenerife y una ventana móvil de las últimas 120 fichas adicionales sin guardar. **Guarda los supuestos de las fichas que quieras conservar**. Pueden reaparecer fichas antiguas al recorrer de nuevo un catálogo. Un establecimiento o marca puede corresponder a una empresa con otros locales. Las incorporaciones del catálogo no activan por sí solas una llamada.
+
+Con Tavily hay hasta ocho revisiones diarias. Se priorizan cuatro fichas de expansión, dos iniciales y dos revisiones de al menos 28 días, reasignando huecos libres. El plazo de 28 días indica cuándo vuelve a ser elegible una ficha. El panel permite filtrar por isla, sector y presencia digital. En «Exploración del día» se muestran las fuentes pendientes. Las comparaciones utilizan la muestra activa de la misma isla y actividad. La serie de viajeros del INE se selecciona por isla cuando existe. No hay serie para El Hierro en la tabla consultada.
+
 ### Buscar las webs de todo el registro
 
 Crea una clave personal en [Tavily Free](https://app.tavily.com/) sin activar pago por uso. Introdúcela cuando el instalador la solicite o al actualizar con la opción 6. Si pulsas Intro, se desactiva la búsqueda general y queda disponible el directorio inicial. El instalador envía la clave como secreto del Worker y no la guarda en el archivo de estado. Para instalaciones manuales, configura el secreto `TAVILY_KEY`.

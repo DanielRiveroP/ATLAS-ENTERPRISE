@@ -1,5 +1,9 @@
 # Progreso de ATLAS Enterprise
 
+## 21 de diciembre de 2026 · Radar25 Canarias
+
+- Rotación de cuatro grupos por siete islas, filtros y competencia local. El lector aceptó 48 filas públicas de Gran Canaria de tres registros. Las pruebas del ciclo usan datos simulados y no hacen llamadas. La cobertura real y la ejecución en el Worker quedan pendientes de comprobar en la cuenta del propietario.
+
 ## 21 de diciembre de 2026 · Informe diario y revisión escalonada
 
 - Informe protegido con datos disponibles al consultar, recuento diario y acumulado. El temporizador SIP activo reserva un intento separado a las 16:00 de Canarias. La opción 6 también actualiza el módulo SIP de salida.

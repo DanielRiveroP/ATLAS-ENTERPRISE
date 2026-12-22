@@ -42,10 +42,12 @@ function economics(input){
   breakRate:contribution>0?money(100*acquisition/contribution):null,
   expected:close===null?null:value(close),scenarios:[10,25,50].map(p=>({p,value:value(p)}))};
 }
-function demand(rows){
- const groups=['EOT7643','EOT7644'].map(code=>{
+function demand(rows,island='Tenerife'){
+ const first={'Tenerife':7643,'Gran Canaria':7623,'Lanzarote':7639,'Fuerteventura':7619,'La Gomera':7631,'La Palma':7635}[island];
+ if(!first)throw Error('Sin serie');
+ const groups=['EOT'+first,'EOT'+(first+1)].map(code=>{
   const series=rows.find(x=>x.COD===code);
-  if(!/viajeros.*isla de tenerife/i.test(series?.Nombre||''))throw Error('Serie ausente');
+  if(!normalize(series?.Nombre||'').includes('viajeros')||!normalize(series?.Nombre||'').includes('isla de '+normalize(island)))throw Error('Serie ausente');
   return new Map(series.Data.filter(x=>x.Secreto===false&&Number.isInteger(x.Valor)&&x.Valor>=0&&
    Number.isInteger(x.Anyo)&&Number.isInteger(x.FK_Periodo)&&x.FK_Periodo>0&&x.FK_Periodo<=12)
    .map(x=>[x.Anyo*100+x.FK_Periodo,x.Valor]));
@@ -126,10 +128,13 @@ function directory(env){
 }
 async function market(env,leads,old,date,scheduled){
  const prior=old.market||{}, hosts=directory(env), sites={};
- let tourism=prior.tourism||null, ineAttempt=prior.ineAttempt;
+ let byIsland=prior.byIsland||{Tenerife:prior.tourism||null}, ineAttempt=prior.ineAttempt;
  if(scheduled&&ineAttempt!==date){
   ineAttempt=date;
-  try{tourism={...demand(JSON.parse((await readPublic(INE,1000000,'json')).text)),checked:date}}catch{}
+  try{
+   const rows=JSON.parse((await readPublic(INE,1000000,'json')).text);
+   for(const island of ISLANDS)try{byIsland[island]={...demand(rows,island),checked:date}}catch{}
+  }catch{}
  }
  const ids=new Set(leads.map(l=>l.id)), todo=[];
  for(const [id,host] of Object.entries(hosts)){
@@ -143,12 +148,12 @@ async function market(env,leads,old,date,scheduled){
  await Promise.all(todo.sort((a,b)=>(sites[a]?.date||'').localeCompare(sites[b]?.date||'')).slice(0,2)
   .map(async id=>{sites[id]=await checkSite(hosts[id],date)}));
  const search=scheduled?await discover(env,leads,date):prior.search||null;
- return {tourism,ineAttempt,sites,search};
+ return {byIsland,ineAttempt,sites,search};
 }
 function competition(leads,sites){
  const stats={};
  for(const l of leads)for(const a of l.activities){
-  const row=stats[a]??={total:0,checked:0,booking:0,prices:0};
+  const row=stats[l.island+'|'+a]??={total:0,checked:0,booking:0,prices:0};
   row.total++;
   const s=sites[l.id]?.signals;
   if(s){row.checked++;row.booking+=Number(s.booking);row.prices+=Number(s.prices)}
@@ -158,7 +163,7 @@ function competition(leads,sites){
 function rivals(l,stats,site){
  const s=site?.signals;
  return l.activities.map(activity=>{
-  const r=stats[activity];
+  const r=stats[l.island+'|'+activity];
   return {activity,others:r.total-1,checked:r.checked-Number(!!s),
    booking:r.booking-Number(!!s?.booking),prices:r.prices-Number(!!s?.prices)};
  });
@@ -191,7 +196,7 @@ function attach(leads,context,settings){
 }
 function facts(l,tourism){
  const m=l.market,x=m.params,c=economics(x);
- return {extractos_sin_verificar:m.audit,presencia:presenceLabels[m.presence],portada:m.signals,otras_marcas:m.peers,viajeros_hotel_isla:tourism?{mes:tourism.period,variacion_pct:tourism.yoy}:null,
+ return {isla:l.island,sector:l.sector,extractos_sin_verificar:m.audit,presencia:presenceLabels[m.presence],portada:m.signals,otras_marcas:m.peers,viajeros_hotel_isla:tourism?{mes:tourism.period,variacion_pct:tourism.yoy}:null,
   interes_declarado:INTEREST[x.interest],propuesta:PRODUCTS[x.product].title,escenario_eur_si_vendo:c.won,
   cierre_equilibrio_pct:c.breakRate,valor_esperado_supuestos:c.expected};
 }
@@ -210,14 +215,17 @@ function contrast(site,peers){
  return 'Prueba el recorrido de reserva y pregunta en qué paso pierden más consultas.';
 }
 function report(batch,l,settings){
- const site=batch.market?.sites?.[l.id]||null,others=batch.leads.filter(i=>i.id!==l.id&&i.activities.some(a=>l.activities.includes(a)));
+ const site=batch.market?.sites?.[l.id]||null,others=batch.leads.filter(i=>i.id!==l.id&&i.island===l.island&&i.activities.some(a=>l.activities.includes(a)));
  const x=inputs(l,site,settings[l.id]);
  const search=batch.market.search;
  return {name:l.name,id:l.id,review:l.review||null,site,activities:l.activities,peers:l.market.peers,
+  island:l.island||'Tenerife',town:l.town,sector:l.sector||ACTIVE,checks:batch.market.rotation?.checks||[],
   presence:presence(l.id,batch.market,settings),presenceLabels,found:search?.rows?.[l.id]||null,
   progress:{used:search?.used||0,status:search?.status||'pending',searched:batch.leads.filter(i=>search?.rows?.[i.id]?.passes).length},
   others:others.map(i=>({name:i.name,id:i.id,site:batch.market.sites[i.id]||null})).sort((a,b)=>Number(!!b.site?.signals)-Number(!!a.site?.signals)).slice(0,5),
   contrast:contrast(site,l.market.peers),
-  tourism:batch.market.tourism,source:INE,registry,date:batch.date,alternatives:TOOLS,products:PRODUCTS,
+  tourism:batch.market.byIsland?.[l.island]||(!l.island&&batch.market.tourism)||null,source:INE,
+  registry:l.added?feedUrl(l.feed,l.island,l.offset||0):registry,date:l.added||batch.market.baseDate||batch.date,
+  alternatives:l.added?{}:TOOLS,products:PRODUCTS,
   x,custom:!!settings[l.id],economy:economics(x)};
 }

@@ -297,7 +297,7 @@ def describe(limit):
 
 
 def search_key():
-    print("Búsqueda automática de webs con Tavily Free. Envía nombres comerciales públicos y actividades.")
+    print("Radar25 Canarias rota por siete islas. Tavily Free recibe nombres comerciales públicos, actividad, municipio e isla.")
     print("Usa una cuenta gratuita sin pago por uso. Intro desactiva la búsqueda, incluso al actualizar.")
     value = getpass.getpass("Clave API de Tavily (opcional) > ").strip()
     require(not value or re.fullmatch(r"tvly-[A-Za-z0-9_-]{10,240}", value), "Revisa la clave de Tavily.")
@@ -363,7 +363,8 @@ def manage(ip, state):
 
 def main():
     if "--comprobar" in sys.argv:
-        require(asset("payload.tar.gz") and all(p in asset("worker.mjs") for p in (b"/pending", b"/market", b"/radar")), "Paquete incompleto.")
+        require(asset("payload.tar.gz") and all(p in asset("worker.mjs") for p in
+                (b"/pending", b"/market", b"/radar", b"/brief", b"datastore_search", b"87741d75", b"18573636")), "Paquete incompleto.")
         print("Paquete ATLAS correcto. Prueba local sin red ni instalación.")
         return
     tenant = os.environ.get("OCI_TENANCY", "")
